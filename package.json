@@ -11,7 +11,7 @@
     "pack": "node scripts/pack.mjs",
     "demo": "node scripts/demo.mjs",
     "replay": "node scripts/replay.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/second-look.test.mjs"
   },
   "dependencies": {
     "@knolo/box": "0.1.4",

@@ -1,0 +1,127 @@
+{
+  "verdict": "BROKEN",
+  "results": [
+    {
+      "id": "fewer-node-reads",
+      "says": "This version reads fewer node ids than the published function on a large graph.",
+      "verdict": "HELD",
+      "detail": "published reads 400000 node ids, this version reads 4000"
+    },
+    {
+      "id": "same-output",
+      "says": "This version returns the same expanded query as the published function.",
+      "verdict": "BROKEN",
+      "detail": "typical inputs: 0 of 20000 differ; inputs near the limit: 13 of 20000 differ",
+      "counterexample": {
+        "pack": {
+          "claimGraph": {
+            "nodes": [
+              {
+                "id": "n1",
+                "label": "ab"
+              },
+              {
+                "id": "n9",
+                "label": "c ab"
+              },
+              {
+                "id": "n0",
+                "label": "cab"
+              },
+              {
+                "id": "n2",
+                "label": "da"
+              },
+              {
+                "id": "n5",
+                "label": "cab abc"
+              },
+              {
+                "id": "n10",
+                "label": "é ba"
+              },
+              {
+                "id": "n7",
+                "label": "abd"
+              },
+              {
+                "id": "n10",
+                "label": "c"
+              },
+              {
+                "id": "n9",
+                "label": "bab"
+              },
+              {
+                "id": "n10",
+                "label": "d"
+              },
+              {
+                "id": "n5",
+                "label": "abc"
+              },
+              {
+                "id": "n11",
+                "label": "da"
+              },
+              {
+                "id": "n12",
+                "label": "a éa"
+              }
+            ],
+            "edges": [
+              {
+                "id": "e24",
+                "from": "n12",
+                "to": "n12",
+                "p": "is"
+              },
+              {
+                "id": "e1",
+                "from": "n0",
+                "to": "n11",
+                "p": "other"
+              }
+            ],
+            "index": {
+              "labelToId": {
+                "ab": "n1",
+                "c ab": "n9",
+                "cab": "n0",
+                "da": "n11",
+                "cab abc": "n5",
+                "é ba": "n10",
+                "abd": "n7",
+                "c": "n10",
+                "bab": "n9",
+                "d": "n10",
+                "abc": "n5",
+                "a éa": "n12"
+              },
+              "out": {
+                "n12": [
+                  "e24"
+                ],
+                "n0": [
+                  "e1"
+                ]
+              }
+            }
+          }
+        },
+        "query": "b a da cab c abc constructor",
+        "options": {
+          "maxExtraTerms": 1
+        },
+        "expected": "b a da cab c abc constructor ea",
+        "actual": "b a da cab c abc constructor"
+      }
+    },
+    {
+      "id": "twice-as-fast",
+      "says": "This version is 2.02 times faster on a graph with 10,000 nodes.",
+      "verdict": "UNCHECKED",
+      "detail": "a stopwatch result from one machine; repeat the benchmark before quoting it"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "verdict": "HELD",
+  "results": [
+    {
+      "id": "fewer-node-reads",
+      "says": "This version reads fewer node ids than the published function on a large graph.",
+      "verdict": "HELD",
+      "detail": "published reads 400000 node ids, this version reads 4000"
+    },
+    {
+      "id": "same-output",
+      "says": "This version returns the same expanded query as the published function.",
+      "verdict": "HELD",
+      "detail": "typical inputs: 0 of 20000 differ; inputs near the limit: 0 of 20000 differ"
+    }
+  ]
+}

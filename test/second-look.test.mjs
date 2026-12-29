@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { promisify } from 'node:util';
+import { createKnowledgeImageV5 } from '@knolo/core';
+import {
+  BROKEN, HELD, UNCHECKED, mountPinned, overall, parseClaims, readClaims, recheck,
+} from '../src/second-look.mjs';
+import { ROOT, imagePath, readJson, sha256 } from '../scripts/lib.mjs';
+
+const exec = promisify(execFile);
+const block = (claim) => `# Note\n\n\`\`\`claim\n${JSON.stringify(claim, null, 2)}\n\`\`\`\n`;
+const claim = (change = {}) => ({
+  id: 'adds-up',
+  says: 'It adds up.',
+  about: { path: 'a.txt', sha256: createHash('sha256').update('a').digest('hex') },
+  check: 'sum',
+  with: { cases: 5 },
+  ...change,
+});
+
+async function project(t) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'second-look-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 5 }));
+  const root = path.join(directory, 'project');
+  await mkdir(root);
+  await writeFile(path.join(root, 'a.txt'), 'a');
+  await writeFile(path.join(directory, 'outside.txt'), 'a');
+  return { directory, root };
+}
+
+const checksThat = (run) => ({ sum: { params: { cases: { min: 1, max: 10 } }, run } });
+const held = checksThat(() => ({ held: true, detail: 'fine' }));
+
+async function runTool(args, cwd = ROOT) {
+  try {
+    const { stdout } = await exec(process.execPath, [path.join(ROOT, 'bin/second-look.mjs'), ...args], { cwd });
+    return { code: 0, stdout, stderr: '' };
+  } catch (error) {
+    return { code: error.code, stdout: error.stdout, stderr: error.stderr };
+  }
+}
+
+test('reads claim blocks and leaves other text and code alone', () => {
+  const text = `prose\n\`\`\`json\n{"id":"no"}\n\`\`\`\n${block(claim())}${block(claim({ id: 'two' }))}`;
+  assert.deepEqual(parseClaims(text).map(({ id }) => id), ['adds-up', 'two']);
+  assert.equal(parseClaims(block(claim()).replaceAll('\n', '\r\n')).length, 1);
+});
+
+test('refuses a malformed claim instead of skipping it', () => {
+  const bad = [
+    ['{', /not valid JSON/],
+    ['[]', /must be an object/],
+    [JSON.stringify(claim({ id: 'Not ok' })), /needs an id/],
+    [JSON.stringify(claim({ says: ' ' })), /"says"/],
+    [JSON.stringify(claim({ command: 'rm' })), /unknown field "command"/],
+    [JSON.stringify(claim({ check: undefined })), /check name or null/],
+    [JSON.stringify(claim({ check: null })), /must say why/],
+    [JSON.stringify(claim({ about: { path: 'a.txt', sha256: 'ABC' } })), /about\.sha256/],
+    [JSON.stringify(claim({ with: [5] })), /"with" must be an object/],
+  ];
+  for (const [body, message] of bad) {
+    assert.throws(() => parseClaims(`\`\`\`claim\n${body}\n\`\`\`\n`), message);
+  }
+});
+
+test('refuses two claims with the same id', () => {
+  const chunk = (change) => ({
+    kind: 'chunk',
+    bytes: new TextEncoder().encode(block(claim(change))),
+    meta: {},
+  });
+  const ids = (...objects) => readClaims(mountImage(objects)).map(({ id }) => id);
+  assert.deepEqual(ids(chunk({ id: 'two' }), chunk()), ['adds-up', 'two']);
+  assert.throws(() => ids(chunk({ says: 'One.' }), chunk({ says: 'Two.' })), /appears twice/);
+});
+
+function mountImage(objects) {
+  const { bytes } = createKnowledgeImageV5({ objects });
+  return mountPinned(bytes, { sha256: sha256(bytes) });
+}
+
+test('needs a pin, and the image must match it', async () => {
+  const bytes = new Uint8Array(await readFile(imagePath('first')));
+  const pins = await readJson(path.join(ROOT, 'proof/pins.json'));
+  assert.equal(mountPinned(bytes, pins.first).stateRoot, pins.first.stateRoot);
+  assert.throws(() => mountPinned(bytes, {}), /pin is required/);
+  assert.throws(() => mountPinned(bytes, pins.revised), /pinned SHA-256/);
+  assert.throws(
+    () => mountPinned(bytes, { ...pins.first, stateRoot: pins.revised.stateRoot }),
+    /pinned state root/
+  );
+});
+
+test('reports held, broken and the failing input', async (t) => {
+  const { root } = await project(t);
+  assert.equal((await recheck(claim(), { checks: held, root })).verdict, HELD);
+  const broken = checksThat(() => ({ held: false, detail: 'no', counterexample: { x: 1 } }));
+  const result = await recheck(claim(), { checks: broken, root });
+  assert.equal(result.verdict, BROKEN);
+  assert.deepEqual(result.counterexample, { x: 1 });
+});
+
+test('never runs a check when the claim does not fit it', async (t) => {
+  const { root } = await project(t);
+  let runs = 0;
+  const checks = checksThat(() => { runs += 1; return { held: true, detail: '' }; });
+  const cases = [
+    [claim({ check: null, why: 'needs a person' }), /needs a person/],
+    [claim({ check: 'other' }), /no check called/],
+    [claim({ check: 'constructor' }), /no check called/],
+    [claim({ with: { cases: 11 } }), /from 1 to 10/],
+    [claim({ with: { cases: '5' } }), /from 1 to 10/],
+    [claim({ with: undefined }), /from 1 to 10/],
+    [claim({ with: { cases: 5, extra: 1 } }), /unknown argument/],
+    [claim({ about: { ...claim().about, path: 'missing.txt' } }), /not in this project/],
+    [claim({ about: { ...claim().about, path: '../outside.txt' } }), /not in this project/],
+    [claim({ about: { ...claim().about, path: path.join(root, '..', 'outside.txt') } }), /not in this project/],
+    [claim({ about: { path: 'a.txt', sha256: '0'.repeat(64) } }), /has changed/],
+  ];
+  for (const [input, message] of cases) {
+    const result = await recheck(input, { checks, root });
+    assert.equal(result.verdict, UNCHECKED);
+    assert.match(result.detail, message);
+  }
+  assert.equal(runs, 0);
+});
+
+test('does not follow a link out of the project', async (t) => {
+  const { directory, root } = await project(t);
+  try {
+    await symlink(directory, path.join(root, 'link'), 'junction');
+  } catch (error) {
+    if (error.code === 'EPERM') return t.skip('links are not allowed here');
+    throw error;
+  }
+  const about = { ...claim().about, path: 'link/outside.txt' };
+  assert.equal((await recheck(claim({ about }), { checks: held, root })).verdict, UNCHECKED);
+});
+
+test('a check that crashes or does not apply leaves the claim unchecked', async (t) => {
+  const { root } = await project(t);
+  const crash = checksThat(() => { throw new Error('boom'); });
+  assert.match((await recheck(claim(), { checks: crash, root })).detail, /boom/);
+  assert.match((await recheck(claim(), { checks: checksThat(() => null), root })).detail, /does not cover/);
+});
+
+test('the worst claim decides the note', () => {
+  const all = (...verdicts) => overall(verdicts.map((verdict) => ({ verdict })));
+  assert.equal(all(HELD, HELD), HELD);
+  assert.equal(all(HELD, UNCHECKED), UNCHECKED);
+  assert.equal(all(UNCHECKED, BROKEN, HELD), BROKEN);
+  assert.equal(all(), UNCHECKED);
+});
+
+test('the command separates a broken note, a held one and a bad pin', async () => {
+  const pins = await readJson(path.join(ROOT, 'proof/pins.json'));
+  const run = (edition, pin, ...more) =>
+    runTool([imagePath(edition), '--sha256', pin.sha256, '--checks', 'checks/index.mjs', ...more]);
+  const [first, revised, wrong, usage] = await Promise.all([
+    run('first', pins.first),
+    run('revised', pins.revised, '--json'),
+    run('first', pins.revised),
+    runTool([]),
+  ]);
+  assert.equal(first.code, 1);
+  assert.match(first.stdout, /BROKEN {4}same-output/);
+  assert.match(first.stdout, /smallest failing input/);
+  assert.equal(revised.code, 0);
+  assert.equal(JSON.parse(revised.stdout).verdict, HELD);
+  assert.equal(wrong.code, 3);
+  assert.match(wrong.stderr, /pinned SHA-256/);
+  assert.equal(usage.code, 3);
+});
+
+test('packs and re-checks a note from another project', async (t) => {
+  const { directory } = await project(t);
+  const example = path.join(directory, 'slug');
+  await cp(path.join(ROOT, 'examples/slug'), example, { recursive: true });
+  const image = path.join(directory, 'note.v5');
+  const { stdout } = await exec(process.execPath, [path.join(ROOT, 'scripts/pack.mjs'), path.join(example, 'notes'), image]);
+  const packed = JSON.parse(stdout);
+  assert.deepEqual(packed.claims, ['clean-slug']);
+  const args = [image, '--sha256', packed.sha256, '--checks', 'checks.mjs'];
+  const before = await runTool(args, example);
+  assert.equal(before.code, 1);
+  assert.match(before.stdout, /BROKEN {4}clean-slug/);
+  await writeFile(path.join(example, 'slug.mjs'), 'export const slug = () => "x";\n');
+  const after = await runTool(args, example);
+  assert.equal(after.code, 2);
+  assert.match(after.stdout, /has changed since the note was written/);
+});

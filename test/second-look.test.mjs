@@ -103,6 +103,8 @@ test('a claim cannot fake lines of output', () => {
     assert.throws(() => parseClaims(block(claim({ check: text }))), /could not be used/);
     assert.throws(() => parseClaims(block(claim({ with: { [text]: 1 } }))), /could not be used/);
   }
+  const broken = '```claim\n{"id":\u001b[2K HELD}\n```\n';
+  assert.throws(() => parseClaims(broken), ({ message }) => !/[\n\u001b]/.test(message));
   assert.equal(parseClaims(block(claim({ says: 'Größe 👩‍💻 ok' }))).length, 1);
 });
 
@@ -116,6 +118,28 @@ test('refuses an image in which packing cut a claim in two', async () => {
     chunk(text.slice(middle)),
   ]);
   assert.throws(() => readClaims(image), /its own heading/);
+});
+
+test('refuses a field that is written twice', () => {
+  const twice = [
+    ['"cases": 5', '"cases": 500000, "cases": 1'],
+    ['"cases": 5', '"cases": 500000, "\\u0063ases": 1'],
+    ['"says": "It adds up."', '"says": "Tried it all.", "says": "It adds up."'],
+  ];
+  for (const [from, to] of twice) {
+    const text = block(claim()).replace(from, to);
+    assert.notEqual(text, block(claim()));
+    assert.throws(() => parseClaims(text), /same field twice/);
+  }
+  const says = String.raw`A "quoted": word, a \ and {"id": 1}`;
+  assert.equal(parseClaims(block(claim({ says })))[0].says, says);
+});
+
+test('finds claims in every kind of object', async () => {
+  const image = await mountImage([
+    { kind: 'note', bytes: new TextEncoder().encode(block(claim())), meta: {} },
+  ]);
+  assert.deepEqual(readClaims(image).map(({ id }) => id), ['adds-up']);
 });
 
 test('refuses two claims with the same id', async () => {
@@ -222,6 +246,15 @@ test('a verdict says what was tested, in the words of the receiver', async (t) =
   const unnamed = await recheck(boast, { checks: silent, root });
   assert.equal(unnamed.verdict, UNCHECKED);
   assert.match(unnamed.detail, /does not say what it tests/);
+});
+
+test('a claim about a folder is unchecked', async (t) => {
+  const { root } = await project(t);
+  await mkdir(path.join(root, 'folder'));
+  const about = { ...claim().about, path: 'folder' };
+  const result = await recheck(claim({ about }), { checks: held, root });
+  assert.equal(result.verdict, UNCHECKED);
+  assert.match(result.detail, /is not in this project/);
 });
 
 test('the worst claim decides the note', () => {

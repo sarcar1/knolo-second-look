@@ -1,4 +1,4 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import * as claims from './claims.mjs';
 
@@ -17,7 +17,7 @@ async function readInside(root, relative) {
   }
   const inside = path.relative(base, file);
   if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) return null;
-  return readFile(file);
+  return (await stat(file)).isFile() ? readFile(file) : null;
 }
 
 const inProject = ({ checks, root }) => ({

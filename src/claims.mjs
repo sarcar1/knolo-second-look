@@ -13,6 +13,7 @@ const FENCE = /^```claim[ \t]*\r?\n([\s\S]*?)^```[ \t]*$/gm;
 const OPENER = /^[ \t>]*(?:`{3,}|~{3,})[ \t]*claims?\b.*$/gim;
 // Line breaks, terminal codes and direction marks could fake lines of output.
 const UNPRINTABLE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}]/u;
+const JSON_STRING = /"(?:[^"\\]|\\.)*"(\s*:)?/g;
 const MAX_TEXT = 300;
 const KEYS = new Set(['id', 'says', 'about', 'check', 'with', 'why']);
 
@@ -42,6 +43,24 @@ function onlyPlainText(key, value) {
   return value;
 }
 
+const countFields = (value) =>
+  value === null || typeof value !== 'object'
+    ? 0
+    : Object.values(value).reduce(
+        (total, inner) => total + countFields(inner),
+        Array.isArray(value) ? 0 : Object.keys(value).length
+      );
+
+// JSON.parse keeps the last of two equal fields. A reader may believe the first.
+function parseBlock(body) {
+  const claim = JSON.parse(body, onlyPlainText);
+  const written = [...body.matchAll(JSON_STRING)].filter(([, colon]) => colon);
+  if (written.length !== countFields(claim)) {
+    throw new Error('it has the same field twice');
+  }
+  return claim;
+}
+
 export function parseClaims(text) {
   const claims = [];
   const blocks = [...text.matchAll(FENCE)];
@@ -55,9 +74,10 @@ export function parseClaims(text) {
   for (const [, body] of blocks) {
     let claim;
     try {
-      claim = JSON.parse(body, onlyPlainText);
+      claim = parseBlock(body);
     } catch (error) {
-      throw new Error(`A claim block could not be used: ${error.message}`);
+      const why = error.message.replace(new RegExp(UNPRINTABLE, 'gu'), ' ');
+      throw new Error(`A claim block could not be used: ${why}`);
     }
     if (!isRecord(claim)) throw new Error('A claim block must be an object.');
     if (typeof claim.id !== 'string' || !ID.test(claim.id)) {
@@ -94,9 +114,9 @@ export function parseClaims(text) {
 export function readClaims(image) {
   const claims = [];
   const seen = new Set();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const decoder = new TextDecoder();
+  // Any object can hold text that a search returns, so look at all of them.
   for (const object of image.objects) {
-    if (object.kind !== 'chunk') continue;
     for (const claim of parseClaims(decoder.decode(object.bytes))) {
       if (seen.has(claim.id)) fail(claim.id, 'appears twice in this image');
       seen.add(claim.id);

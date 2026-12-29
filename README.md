@@ -130,6 +130,9 @@ catch it, the claim is `UNCHECKED`, whatever `run` would say.
   look the same as no claim.
 - **Faked output.** A claim can't contain line breaks or terminal codes, so it
   can't print a `HELD` line of its own.
+- **Two answers in one claim.** JSON lets a field appear twice and quietly keeps
+  the last one. You could read "500,000 cases" while one was tried, so Second
+  Look refuses it.
 
 ## Why a received note can't run code
 

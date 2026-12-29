@@ -194,6 +194,7 @@ async function choose(edition) {
     $('claim').textContent = `“${note.find(({ id }) => id === MAIN).says}”`;
     $('receipt').textContent =
       'The receipt verifies. It shows that this sentence came from this note, not that the sentence is true.';
+    $('tests').textContent = `The check ${checks['same-output-as-published'].tests}.`;
     $('run').disabled = false;
   } catch (error) {
     if (token === run) $('receipt').textContent = `The note could not be checked. ${error.message}`;

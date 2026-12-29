@@ -9,6 +9,11 @@ export const UNCHECKED = 'UNCHECKED';
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const FENCE = /^```claim[ \t]*\r?\n([\s\S]*?)^```[ \t]*$/gm;
+// Anything that looks like the start of a claim block, however it is written.
+const OPENER = /^[ \t>]*(?:`{3,}|~{3,})[ \t]*claims?\b.*$/gim;
+// Line breaks, terminal codes and direction marks could fake lines of output.
+const UNPRINTABLE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}]/u;
+const MAX_TEXT = 300;
 const KEYS = new Set(['id', 'says', 'about', 'check', 'with', 'why']);
 
 async function sha256(bytes) {
@@ -24,14 +29,35 @@ function fail(id, message) {
   throw new Error(`Claim ${id}: ${message}`);
 }
 
+function onlyPlainText(key, value) {
+  for (const text of [key, value]) {
+    if (typeof text !== 'string') continue;
+    if (UNPRINTABLE.test(text)) {
+      throw new Error('it contains a line break or a control character');
+    }
+    if (text.length > MAX_TEXT) {
+      throw new Error(`it contains a text of more than ${MAX_TEXT} characters`);
+    }
+  }
+  return value;
+}
+
 export function parseClaims(text) {
   const claims = [];
-  for (const [, body] of text.matchAll(FENCE)) {
+  const blocks = [...text.matchAll(FENCE)];
+  // A skipped claim would look like a note without it, so refuse the whole note.
+  // Packing can also cut a claim in two when a long note has no headings.
+  if ((text.match(OPENER) ?? []).length !== blocks.length) {
+    throw new Error(
+      'A claim block could not be read. Start it with ```claim and end it with ```, each alone on a line without spaces in front. In a long note, give each claim its own heading, or it can be cut in two when the note is packed.'
+    );
+  }
+  for (const [, body] of blocks) {
     let claim;
     try {
-      claim = JSON.parse(body);
+      claim = JSON.parse(body, onlyPlainText);
     } catch (error) {
-      throw new Error(`A claim block is not valid JSON: ${error.message}`);
+      throw new Error(`A claim block could not be used: ${error.message}`);
     }
     if (!isRecord(claim)) throw new Error('A claim block must be an object.');
     if (typeof claim.id !== 'string' || !ID.test(claim.id)) {
@@ -124,6 +150,9 @@ export async function recheck(claim, { checks, readSubject }) {
     return unchecked(`${claim.about.path} has changed since the note was written`);
   }
   const check = checks[claim.check];
+  if (typeof check.tests !== 'string' || !check.tests.trim()) {
+    return unchecked(`"${claim.check}" does not say what it tests`);
+  }
   const { values, problem } = readArguments(claim, check.params);
   if (problem) return unchecked(problem);
   // A check that cannot fail looks exactly like a pass, so it first has to catch
@@ -141,6 +170,8 @@ export async function recheck(claim, { checks, readSubject }) {
   if (!result) return unchecked(`"${claim.check}" does not cover ${claim.about.path}`);
   return {
     ...base,
+    // The sender wrote "says". The receiver wrote this.
+    tests: check.tests,
     verdict: result.held ? HELD : BROKEN,
     detail: result.detail,
     ...(result.held || !result.counterexample

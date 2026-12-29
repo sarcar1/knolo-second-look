@@ -54,8 +54,11 @@ try {
     if (values.json) {
       console.log(JSON.stringify({ verdict, stateRoot: image.stateRoot, results }, null, 2));
     } else {
-      for (const { verdict: each, id, says, detail, counterexample } of results) {
-        console.log(`${each.padEnd(10)}${id}\n          ${says}\n          ${detail}`);
+      for (const { verdict: each, id, says, tests, detail, counterexample } of results) {
+        console.log(`${each.padEnd(10)}${id}`);
+        console.log(`          the note says: ${says}`);
+        if (tests) console.log(`          your check ${tests}`);
+        console.log(`          ${detail}`);
         if (counterexample) {
           const { query, expected, actual } = counterexample;
           console.log(`          smallest failing input: ${JSON.stringify({ query, expected, actual })}`);

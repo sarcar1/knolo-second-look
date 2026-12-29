@@ -86,7 +86,8 @@ node bin/second-look.mjs note.v5 --sha256 <pin> \
 
 ```text
 BROKEN    clean-slug
-          A slug never starts or ends with a dash.
+          the note says: A slug never starts or ends with a dash.
+          your check looks for a dash at either end of the slugs of short, awkward titles
           failed on title 4
           smallest failing input: {"query":"-","expected":"no dash at either end","actual":"-"}
 ```
@@ -108,6 +109,7 @@ So every check also names a version that is known to be wrong:
 
 ```js
 'clean-slug': {
+  tests: 'looks for a dash at either end of the slugs of short, awkward titles',
   params: { parts: { min: 1, max: 5 } },
   knownBad: ({ parts }) => hasCleanEnds((title) => title, parts),
   run: ({ file, parts }) =>
@@ -117,6 +119,17 @@ So every check also names a version that is known to be wrong:
 
 Second Look runs `knownBad` first, with the same arguments. If the check doesn't
 catch it, the claim is `UNCHECKED`, whatever `run` would say.
+
+## What a sender can't get past you
+
+- **A big promise next to a small check.** The sender writes the sentence, so it
+  could say "safe to deploy". Your check says in your own words what it `tests`,
+  and Second Look prints the two together. A verdict is about the second one.
+- **A claim that quietly goes missing.** If any claim block in the image can't be
+  read, Second Look refuses the whole image. Otherwise a mistyped claim would
+  look the same as no claim.
+- **Faked output.** A claim can't contain line breaks or terminal codes, so it
+  can't print a `HELD` line of its own.
 
 ## Why a received note can't run code
 
@@ -142,8 +155,8 @@ Each image adds one version of the handoff note.
 
 | Image | SHA-256 | State root |
 | --- | --- | --- |
-| [`packs/first/handoff.v5`](packs/first/handoff.v5) | `e79f579c3ba37ba7a95da38c28f4caa487eedbacb5b37fa60cc95900b53ad4e1` | `sha256-bac62d44b08342ffae2d9e90321369bec5c4b7f98238749caaaa843f0987bb6a` |
-| [`packs/revised/handoff.v5`](packs/revised/handoff.v5) | `58727b4d0ab5fd13ee6bd85dab86ec9e42b9726ffa5d1ddff509462471744cff` | `sha256-854a22459e2e6f17e65928af474df11eca3352e29f720eb8018921a976f316f8` |
+| [`packs/first/handoff.v5`](packs/first/handoff.v5) | `7b60b467bdaf220427302551c56a58016fe3245aa5c4a3ed9c0e196db4f5dd8f` | `sha256-ff81c6cfc1174633adf015a2deb31673fbf14b10cde44fad36e931910b2a2abf` |
+| [`packs/revised/handoff.v5`](packs/revised/handoff.v5) | `5498fe1840154fb7df4c33d033ee2d3bc559f46bf9b5b0d10a43351bab128ee1` | `sha256-23b7e78f042043c9569a835ab83d326616993157afbca4f4814fc33a7d2fe7ad` |
 
 Built with `@knolo/box@0.1.4` from the `files` scope only. The publish check
 reports no findings. [`proof/`](proof) has the receipt, the citation and the

@@ -1,14 +1,14 @@
 {
   "first": {
-    "sha256": "e79f579c3ba37ba7a95da38c28f4caa487eedbacb5b37fa60cc95900b53ad4e1",
-    "stateRoot": "sha256-bac62d44b08342ffae2d9e90321369bec5c4b7f98238749caaaa843f0987bb6a",
-    "bytes": 14271,
+    "sha256": "7b60b467bdaf220427302551c56a58016fe3245aa5c4a3ed9c0e196db4f5dd8f",
+    "stateRoot": "sha256-ff81c6cfc1174633adf015a2deb31673fbf14b10cde44fad36e931910b2a2abf",
+    "bytes": 14503,
     "chunks": 10
   },
   "revised": {
-    "sha256": "58727b4d0ab5fd13ee6bd85dab86ec9e42b9726ffa5d1ddff509462471744cff",
-    "stateRoot": "sha256-854a22459e2e6f17e65928af474df11eca3352e29f720eb8018921a976f316f8",
-    "bytes": 13337,
+    "sha256": "5498fe1840154fb7df4c33d033ee2d3bc559f46bf9b5b0d10a43351bab128ee1",
+    "stateRoot": "sha256-23b7e78f042043c9569a835ab83d326616993157afbca4f4814fc33a7d2fe7ad",
+    "bytes": 13569,
     "chunks": 9
   }
 }

@@ -34,7 +34,7 @@ async function project(t) {
 }
 
 const checksThat = (run, knownBad = () => ({ held: false })) => ({
-  sum: { params: { cases: { min: 1, max: 10 } }, knownBad, run },
+  sum: { tests: 'adds the numbers', params: { cases: { min: 1, max: 10 } }, knownBad, run },
 });
 const held = checksThat(() => ({ held: true, detail: 'fine' }));
 
@@ -55,7 +55,7 @@ test('reads claim blocks and leaves other text and code alone', () => {
 
 test('refuses a malformed claim instead of skipping it', () => {
   const bad = [
-    ['{', /not valid JSON/],
+    ['{', /could not be used/],
     ['[]', /must be an object/],
     [JSON.stringify(claim({ id: 'Not ok' })), /needs an id/],
     [JSON.stringify(claim({ says: ' ' })), /"says"/],
@@ -68,6 +68,54 @@ test('refuses a malformed claim instead of skipping it', () => {
   for (const [body, message] of bad) {
     assert.throws(() => parseClaims(`\`\`\`claim\n${body}\n\`\`\`\n`), message);
   }
+});
+
+test('refuses a note when one of its claims cannot be read', () => {
+  const good = block(claim());
+  const bad = block(claim({ id: 'bad' }));
+  const written = [
+    bad.replace(/```\n$/, ''),
+    bad.replaceAll('```', '~~~'),
+    bad.replaceAll('```', '````'),
+    bad.replace('```claim', '``` claim'),
+    bad.replace('```claim', '```Claim'),
+    bad.replace('```claim', '```claim json'),
+    bad.replaceAll(/^/gm, '  '),
+    bad.replaceAll(/^/gm, '> '),
+  ];
+  assert.equal(parseClaims(good + bad).length, 2);
+  for (const text of written) {
+    assert.throws(() => parseClaims(good + text), /could not be read|could not be used/, text);
+    assert.throws(() => parseClaims(text + good), /could not be read|could not be used/, text);
+  }
+});
+
+test('a claim cannot fake lines of output', () => {
+  const forged = [
+    'Fine.\nHELD      safe-to-deploy',
+    'Fine.\r\u001b[2K',
+    'Fine.\u2028HELD',
+    'Fine.\u202edlrow',
+    'x'.repeat(301),
+  ];
+  for (const text of forged) {
+    assert.throws(() => parseClaims(block(claim({ says: text }))), /could not be used/);
+    assert.throws(() => parseClaims(block(claim({ check: text }))), /could not be used/);
+    assert.throws(() => parseClaims(block(claim({ with: { [text]: 1 } }))), /could not be used/);
+  }
+  assert.equal(parseClaims(block(claim({ says: 'Größe 👩‍💻 ok' }))).length, 1);
+});
+
+test('refuses an image in which packing cut a claim in two', async () => {
+  const text = block(claim());
+  const middle = text.indexOf('"about"');
+  const chunk = (part) => ({ kind: 'chunk', bytes: new TextEncoder().encode(part), meta: {} });
+  const image = await mountImage([
+    chunk(block(claim({ id: 'whole' }))),
+    chunk(text.slice(0, middle)),
+    chunk(text.slice(middle)),
+  ]);
+  assert.throws(() => readClaims(image), /its own heading/);
 });
 
 test('refuses two claims with the same id', async () => {
@@ -164,6 +212,18 @@ test('a check that misses its known bad version proves nothing', async (t) => {
   assert.match(result.detail, /did not catch its known bad version/);
 });
 
+test('a verdict says what was tested, in the words of the receiver', async (t) => {
+  const { root } = await project(t);
+  const boast = claim({ says: 'This is safe to deploy.' });
+  const result = await recheck(boast, { checks: held, root });
+  assert.equal(result.verdict, HELD);
+  assert.equal(result.tests, 'adds the numbers');
+  const silent = { sum: { ...held.sum, tests: undefined } };
+  const unnamed = await recheck(boast, { checks: silent, root });
+  assert.equal(unnamed.verdict, UNCHECKED);
+  assert.match(unnamed.detail, /does not say what it tests/);
+});
+
 test('the worst claim decides the note', () => {
   const all = (...verdicts) => overall(verdicts.map((verdict) => ({ verdict })));
   assert.equal(all(HELD, HELD), HELD);
@@ -204,6 +264,7 @@ test('packs and re-checks a note from another project', async (t) => {
   const before = await runTool(args, example);
   assert.equal(before.code, 1);
   assert.match(before.stdout, /BROKEN {4}clean-slug/);
+  assert.match(before.stdout, /your check looks for a dash/);
   await writeFile(path.join(example, 'slug.mjs'), 'export const slug = () => "x";\n');
   const after = await runTool(args, example);
   assert.equal(after.code, 2);

@@ -147,6 +147,7 @@ function fewerReads(candidate, { nodes }) {
 // that one first, and does not trust a check that lets it through.
 export default {
   'same-output-as-published': {
+    tests: 'compares the text both versions return, on random small graphs',
     params: { cases: { min: 1000, max: 500000 }, seed: { min: 1, max: 2 ** 31 } },
     knownBad: (values) => sameOutput(withoutLastTerm, values),
     run({ file, ...values }) {
@@ -155,6 +156,7 @@ export default {
     },
   },
   'fewer-node-reads': {
+    tests: 'counts how often each version reads a node id, on one large graph',
     params: { nodes: { min: 10, max: 20000 } },
     // The published function never reads fewer node ids than itself.
     knownBad: (values) => fewerReads(published, values),

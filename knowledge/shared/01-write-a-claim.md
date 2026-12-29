@@ -6,7 +6,7 @@ will rely on in its own claim block, under its own heading.
 A claim block needs:
 
 - `id`: a short name, used once in the image.
-- `says`: one sentence that could turn out to be false.
+- `says`: one sentence that could turn out to be false, in 300 characters or fewer.
 - `about`: the file it describes and that file's SHA-256.
 - `check`: the name of a check the receiver already has, or `null`.
 - `with`: plain whole numbers for that check, such as how many cases to try.

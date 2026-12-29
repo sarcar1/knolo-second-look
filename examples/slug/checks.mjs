@@ -25,6 +25,7 @@ function hasCleanEnds(makeSlug, parts) {
 
 export default {
   'clean-slug': {
+    tests: 'looks for a dash at either end of the slugs of short, awkward titles',
     params: { parts: { min: 1, max: 5 } },
     // A version that is certainly wrong. The check must catch it first.
     knownBad: ({ parts }) => hasCleanEnds((title) => title, parts),

@@ -35,7 +35,14 @@ The code in `checks/subjects/` is the function from the two real commits. It is
 compared with the published `@knolo/core@6.2.8`. The two notes were written for
 this pack, after the fact, from that pull request.
 
-## Try it
+## Try it in your browser
+
+**[sarcar1.github.io/knolo-second-look](https://sarcar1.github.io/knolo-second-look/)**
+re-runs the claim on the page: 40,000 inputs, one mark each, and the marks that
+light up are the ones the note got wrong. It uses the same claim reader, checks
+and Knowledge Images as the command line. The source is in [`web/`](web).
+
+## Try it on your machine
 
 Node 20 or later. After `npm ci`, nothing uses the network.
 

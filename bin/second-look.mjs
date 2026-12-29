@@ -41,7 +41,7 @@ try {
     if (positionals.length !== 1 || !values.sha256 || !values.checks) {
       throw new Error(USAGE);
     }
-    const image = mountPinned(new Uint8Array(await readFile(positionals[0])), {
+    const image = await mountPinned(new Uint8Array(await readFile(positionals[0])), {
       sha256: values.sha256,
       stateRoot: values['state-root'],
     });

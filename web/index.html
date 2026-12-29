@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Second Look: re-run what an agent tells you</title>
+    <meta name="description" content="A verified receipt shows which note you read, not whether it is true. Re-run a real agent's claim in your browser." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23dfe8ef'/><circle cx='10' cy='6' r='3.5' fill='%23c4145f'/></svg>" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>An agent hands you its work and says &ldquo;same output, just faster&rdquo;. Is it?</h1>
+        <p class="lead">
+          One told us that, and it was wrong. We packed its claim as a Knolo note, and
+          the receipt verifies all the same. Re-run the claim here: the check runs in
+          your browser, on the real code.
+        </p>
+      </header>
+
+      <fieldset class="notes">
+        <legend>Which note did you receive?</legend>
+        <label><input type="radio" name="edition" value="first" checked /> The first one</label>
+        <label><input type="radio" name="edition" value="revised" /> The corrected one</label>
+      </fieldset>
+
+      <section aria-labelledby="claim">
+        <h2 id="claim"></h2>
+        <p id="receipt" class="receipt">Checking the receipt.</p>
+        <button id="run" type="button" disabled>Re-run the claim</button>
+        <p id="status" class="status" role="status"></p>
+
+        <div class="fields">
+          <figure>
+            <canvas id="typical" role="img" aria-label="20,000 everyday inputs, not run yet"></canvas>
+            <figcaption>
+              <strong>20,000 everyday inputs</strong>
+              <span id="typical-count">Not run yet</span>
+            </figcaption>
+          </figure>
+          <figure>
+            <canvas id="limit" role="img" aria-label="20,000 inputs near the limit, not run yet"></canvas>
+            <figcaption>
+              <strong>20,000 inputs near the limit</strong>
+              <span id="limit-count">Not run yet</span>
+            </figcaption>
+          </figure>
+        </div>
+        <p class="key">Each mark is one random input. A mark lights up when the new code and the published code give different answers.</p>
+
+        <div id="failure" class="failure" hidden>
+          <div class="failure-head">
+            <h3 id="failure-title"></h3>
+            <button type="button" id="previous">Previous</button>
+            <button type="button" id="next">Next</button>
+          </div>
+          <dl>
+            <dt>Search</dt><dd id="query"></dd>
+            <dt>Published code adds</dt><dd id="expected"></dd>
+            <dt>New code adds</dt><dd id="actual"></dd>
+          </dl>
+        </div>
+      </section>
+
+      <section id="others" aria-labelledby="others-title" hidden>
+        <h2 id="others-title">What else the note says</h2>
+        <ul id="other-claims"></ul>
+      </section>
+
+      <section class="use" aria-labelledby="use">
+        <h2 id="use">Use it for your own handoffs</h2>
+        <p>
+          The sender writes claims into a note and packs it. You keep the checks, so
+          a note can ask for one by name but can&rsquo;t bring any code. Each check also has
+          to catch a version known to be wrong before you can rely on it.
+        </p>
+        <pre><code>git clone https://github.com/sarcar1/knolo-second-look
+cd knolo-second-look
+npm ci --ignore-scripts
+npm run demo</code></pre>
+        <p><a href="https://github.com/sarcar1/knolo-second-look#use-it-for-your-own-handoffs">Read how to write a claim and a check</a></p>
+      </section>
+
+      <footer>
+        <p>
+          The code comes from <a href="https://github.com/HiveForensics-AI/knolo-core/pull/4569">knolo-core pull request 4569</a>,
+          before and after the fix. The notes were written afterwards for this demo.
+          Built and tested with AI coding agents. Apache-2.0.
+        </p>
+      </footer>
+    </main>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

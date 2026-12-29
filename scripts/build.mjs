@@ -29,7 +29,7 @@ async function build(edition, temp) {
   await cli('receipt', 'verify', bundle, '--pack', imagePath(edition));
   await cli('receipt', 'cite', bundle, '--pack', imagePath(edition), '--out', cite);
 
-  const results = await recheckAll(readClaims(mountPinned(image, pin)), { checks, root: ROOT });
+  const results = await recheckAll(readClaims(await mountPinned(image, pin)), { checks, root: ROOT });
   await writeJson(path.join(proof, `${edition}.recheck.json`), { verdict: overall(results), results });
   return [edition, pin];
 }

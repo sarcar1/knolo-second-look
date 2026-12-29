@@ -17,7 +17,7 @@ await withTemp(async (temp) => {
   await Promise.all(EDITIONS.map(async (edition) => {
     const pin = pins[edition];
     const bytes = new Uint8Array(await readFile(imagePath(edition)));
-    const image = mountPinned(bytes, pin);
+    const image = await mountPinned(bytes, pin);
     done(`${edition}: the image matches its pin`);
 
     const rebuilt = await buildEdition(edition, temp);
@@ -52,6 +52,6 @@ await withTemp(async (temp) => {
   bytes[bytes.length - 1] ^= 1;
   await writeFile(damaged, bytes);
   await assert.rejects(cli('receipt', 'verify', receipt, '--pack', damaged));
-  assert.throws(() => mountPinned(bytes, pins[first]), /pinned SHA-256/);
+  await assert.rejects(() => mountPinned(bytes, pins[first]), /pinned SHA-256/);
   done('an image with one changed bit is refused');
 });

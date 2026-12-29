@@ -4,14 +4,14 @@ import { expandQueryWithGraph as published } from '@knolo/core';
 import { expandQueryWithGraph as v1 } from './subjects/expand-v1.mjs';
 import { expandQueryWithGraph as v2 } from './subjects/expand-v2.mjs';
 
-const subjects = {
+export const subjects = {
   'checks/subjects/expand-v1.mjs': v1,
   'checks/subjects/expand-v2.mjs': v2,
 };
 
 // Drops the last added term, but only when it added several: a rare mistake, so
 // the check has to be sensitive to notice it.
-function withoutLastTerm(pack, query, options) {
+export function withoutLastTerm(pack, query, options) {
   const expanded = published(pack, query, options);
   const added = expanded.slice(query.length).trim().split(' ');
   return added.length > 3 ? expanded.slice(0, expanded.lastIndexOf(' ')) : expanded;
@@ -65,20 +65,27 @@ export function makeCase(pick, nearLimit) {
   };
 }
 
-function compareOutputs(candidate, cases, seed, nearLimit) {
+// Yields null for a case where both versions agree, and the case itself where
+// they do not.
+export function* compare(candidate, cases, seed, nearLimit) {
   const pick = random(seed);
-  let different = 0;
-  let smallest = null;
   for (let i = 0; i < cases; i += 1) {
     const input = makeCase(pick, nearLimit);
     const expected = published(input.pack, input.query, input.options);
     const actual = candidate(input.pack, input.query, input.options);
-    if (expected === actual) continue;
+    yield expected === actual ? null : { ...input, expected, actual };
+  }
+}
+
+function compareOutputs(candidate, cases, seed, nearLimit) {
+  let different = 0;
+  let smallest = null;
+  for (const failure of compare(candidate, cases, seed, nearLimit)) {
+    if (!failure) continue;
     different += 1;
-    const size = JSON.stringify(input).length;
-    if (!smallest || size < smallest.size) {
-      smallest = { size, example: { ...input, expected, actual } };
-    }
+    const { pack, query, options } = failure;
+    const size = JSON.stringify({ pack, query, options }).length;
+    if (!smallest || size < smallest.size) smallest = { size, example: failure };
   }
   return { different, example: smallest?.example ?? null };
 }

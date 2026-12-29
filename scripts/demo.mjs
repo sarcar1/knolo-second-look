@@ -9,7 +9,7 @@ const pins = await readJson(path.join(ROOT, 'proof', 'pins.json'));
 for (const edition of EDITIONS) {
   const bundle = path.join(ROOT, 'proof', `${edition}.receipt.json`);
   const receipt = JSON.parse(await cli('receipt', 'verify', bundle, '--pack', imagePath(edition)));
-  const image = mountPinned(new Uint8Array(await readFile(imagePath(edition))), pins[edition]);
+  const image = await mountPinned(new Uint8Array(await readFile(imagePath(edition))), pins[edition]);
   const results = await recheckAll(readClaims(image), { checks, root: ROOT });
   console.log(`The ${edition} note`);
   console.log(`  receipt    ${receipt.ok ? 'verifies' : 'does not verify'}`);

@@ -1,0 +1,165 @@
+// Reads the claims in a pinned Knowledge Image and re-runs the ones it can.
+// This file runs in Node and in a browser. second-look.mjs adds file access.
+import { mountKnowledgeImageV5 } from '@knolo/core';
+
+export const HELD = 'HELD';
+export const BROKEN = 'BROKEN';
+export const UNCHECKED = 'UNCHECKED';
+
+const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SHA256 = /^[0-9a-f]{64}$/;
+const FENCE = /^```claim[ \t]*\r?\n([\s\S]*?)^```[ \t]*$/gm;
+const KEYS = new Set(['id', 'says', 'about', 'check', 'with', 'why']);
+
+async function sha256(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+}
+const isRecord = (value) =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function fail(id, message) {
+  throw new Error(`Claim ${id}: ${message}`);
+}
+
+export function parseClaims(text) {
+  const claims = [];
+  for (const [, body] of text.matchAll(FENCE)) {
+    let claim;
+    try {
+      claim = JSON.parse(body);
+    } catch (error) {
+      throw new Error(`A claim block is not valid JSON: ${error.message}`);
+    }
+    if (!isRecord(claim)) throw new Error('A claim block must be an object.');
+    if (typeof claim.id !== 'string' || !ID.test(claim.id)) {
+      throw new Error('A claim needs an id made of a-z, 0-9 and single dashes.');
+    }
+    for (const key of Object.keys(claim)) {
+      if (!KEYS.has(key)) fail(claim.id, `unknown field "${key}"`);
+    }
+    if (typeof claim.says !== 'string' || !claim.says.trim()) {
+      fail(claim.id, 'needs a "says" sentence');
+    }
+    if (claim.check === null) {
+      if (typeof claim.why !== 'string' || !claim.why.trim()) {
+        fail(claim.id, 'has no check, so it must say why');
+      }
+    } else {
+      if (typeof claim.check !== 'string') fail(claim.id, 'needs a check name or null');
+      if (
+        !isRecord(claim.about) ||
+        typeof claim.about.path !== 'string' ||
+        !SHA256.test(claim.about.sha256)
+      ) {
+        fail(claim.id, 'needs about.path and about.sha256 for the file it describes');
+      }
+      if (claim.with !== undefined && !isRecord(claim.with)) {
+        fail(claim.id, '"with" must be an object');
+      }
+    }
+    claims.push(claim);
+  }
+  return claims;
+}
+
+export function readClaims(image) {
+  const claims = [];
+  const seen = new Set();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  for (const object of image.objects) {
+    if (object.kind !== 'chunk') continue;
+    for (const claim of parseClaims(decoder.decode(object.bytes))) {
+      if (seen.has(claim.id)) fail(claim.id, 'appears twice in this image');
+      seen.add(claim.id);
+      claims.push({ ...claim, objectId: object.id });
+    }
+  }
+  return claims.sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+export async function mountPinned(bytes, pin) {
+  if (!SHA256.test(pin?.sha256 ?? '')) {
+    throw new Error('A pin is required: the SHA-256 of the image as 64 hex digits.');
+  }
+  if ((await sha256(bytes)) !== pin.sha256) {
+    throw new Error('The image does not match the pinned SHA-256.');
+  }
+  const image = mountKnowledgeImageV5(bytes);
+  if (pin.stateRoot !== undefined && image.stateRoot !== pin.stateRoot) {
+    throw new Error('The image does not match the pinned state root.');
+  }
+  return image;
+}
+
+function readArguments(claim, params) {
+  const given = claim.with ?? {};
+  for (const key of Object.keys(given)) {
+    if (!Object.hasOwn(params, key)) return { problem: `unknown argument "${key}"` };
+  }
+  const values = {};
+  for (const [key, { min, max }] of Object.entries(params)) {
+    const value = Object.hasOwn(given, key) ? given[key] : undefined;
+    if (!Number.isSafeInteger(value) || value < min || value > max) {
+      return { problem: `"${key}" must be a whole number from ${min} to ${max}` };
+    }
+    values[key] = value;
+  }
+  return { values };
+}
+
+// readSubject returns the bytes of a file in the receiver's project, or null.
+export async function recheck(claim, { checks, readSubject }) {
+  const base = { id: claim.id, says: claim.says };
+  const unchecked = (detail) => ({ ...base, verdict: UNCHECKED, detail });
+  if (claim.check === null) return unchecked(claim.why);
+  if (!Object.hasOwn(checks, claim.check)) {
+    return unchecked(`this machine has no check called "${claim.check}"`);
+  }
+  const bytes = await readSubject(claim.about.path);
+  if (!bytes) return unchecked(`${claim.about.path} is not in this project`);
+  if ((await sha256(bytes)) !== claim.about.sha256) {
+    return unchecked(`${claim.about.path} has changed since the note was written`);
+  }
+  const check = checks[claim.check];
+  const { values, problem } = readArguments(claim, check.params);
+  if (problem) return unchecked(problem);
+  // A check that cannot fail looks exactly like a pass, so it first has to catch
+  // a version that is known to be wrong, with the same arguments.
+  let result;
+  try {
+    const control = await check.knownBad?.(values);
+    if (control?.held !== false) {
+      return unchecked(`"${claim.check}" did not catch its known bad version`);
+    }
+    result = await check.run({ ...values, file: claim.about.path });
+  } catch (error) {
+    return unchecked(`the check stopped with an error: ${error.message}`);
+  }
+  if (!result) return unchecked(`"${claim.check}" does not cover ${claim.about.path}`);
+  return {
+    ...base,
+    verdict: result.held ? HELD : BROKEN,
+    detail: result.detail,
+    ...(result.held || !result.counterexample
+      ? {}
+      : { counterexample: result.counterexample }),
+  };
+}
+
+export async function recheckAll(claims, options) {
+  const results = [];
+  for (const claim of claims) results.push(await recheck(claim, options));
+  return results;
+}
+
+// A broken claim outranks an unchecked one. A note with no claims is unchecked.
+export function overall(results) {
+  if (results.some((result) => result.verdict === BROKEN)) return BROKEN;
+  if (!results.length || results.some((result) => result.verdict !== HELD)) {
+    return UNCHECKED;
+  }
+  return HELD;
+}

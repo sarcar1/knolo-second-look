@@ -13,7 +13,7 @@ if (!(await stat(folder)).isDirectory()) throw new Error(`${folder} is not a fol
 await withTemp(async (temp) => {
   const { image } = await buildImage([path.resolve(folder)], temp);
   const pin = sha256(image);
-  const mounted = mountPinned(image, { sha256: pin });
+  const mounted = await mountPinned(image, { sha256: pin });
   const claims = readClaims(mounted).map((claim) => claim.id);
   await writeFile(out, image, { flag: 'wx' });
   console.log(JSON.stringify({ image: out, sha256: pin, stateRoot: mounted.stateRoot, claims }, null, 2));

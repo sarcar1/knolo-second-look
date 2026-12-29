@@ -70,15 +70,15 @@ test('refuses a malformed claim instead of skipping it', () => {
   }
 });
 
-test('refuses two claims with the same id', () => {
+test('refuses two claims with the same id', async () => {
   const chunk = (change) => ({
     kind: 'chunk',
     bytes: new TextEncoder().encode(block(claim(change))),
     meta: {},
   });
-  const ids = (...objects) => readClaims(mountImage(objects)).map(({ id }) => id);
-  assert.deepEqual(ids(chunk({ id: 'two' }), chunk()), ['adds-up', 'two']);
-  assert.throws(() => ids(chunk({ says: 'One.' }), chunk({ says: 'Two.' })), /appears twice/);
+  const ids = async (...objects) => readClaims(await mountImage(objects)).map(({ id }) => id);
+  assert.deepEqual(await ids(chunk({ id: 'two' }), chunk()), ['adds-up', 'two']);
+  await assert.rejects(() => ids(chunk({ says: 'One.' }), chunk({ says: 'Two.' })), /appears twice/);
 });
 
 function mountImage(objects) {
@@ -89,10 +89,10 @@ function mountImage(objects) {
 test('needs a pin, and the image must match it', async () => {
   const bytes = new Uint8Array(await readFile(imagePath('first')));
   const pins = await readJson(path.join(ROOT, 'proof/pins.json'));
-  assert.equal(mountPinned(bytes, pins.first).stateRoot, pins.first.stateRoot);
-  assert.throws(() => mountPinned(bytes, {}), /pin is required/);
-  assert.throws(() => mountPinned(bytes, pins.revised), /pinned SHA-256/);
-  assert.throws(
+  assert.equal((await mountPinned(bytes, pins.first)).stateRoot, pins.first.stateRoot);
+  await assert.rejects(() => mountPinned(bytes, {}), /pin is required/);
+  await assert.rejects(() => mountPinned(bytes, pins.revised), /pinned SHA-256/);
+  await assert.rejects(
     () => mountPinned(bytes, { ...pins.first, stateRoot: pins.revised.stateRoot }),
     /pinned state root/
   );

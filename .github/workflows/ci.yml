@@ -21,10 +21,10 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm run replay
-  # GitHub often has few free Macs, so one machine tests all three versions.
+  # GitHub often has few free Macs. One Intel Mac tests all three versions.
   verify-macos:
-    name: verify (macos-latest, 20 + 22 + 24)
-    runs-on: macos-latest
+    name: verify (macos-15-intel, 20 + 22 + 24)
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

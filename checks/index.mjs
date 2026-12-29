@@ -9,6 +9,14 @@ const subjects = {
   'checks/subjects/expand-v2.mjs': v2,
 };
 
+// Drops the last added term, but only when it added several: a rare mistake, so
+// the check has to be sensitive to notice it.
+function withoutLastTerm(pack, query, options) {
+  const expanded = published(pack, query, options);
+  const added = expanded.slice(query.length).trim().split(' ');
+  return added.length > 3 ? expanded.slice(0, expanded.lastIndexOf(' ')) : expanded;
+}
+
 function random(seed) {
   let state = seed >>> 0;
   return (limit) => {
@@ -107,35 +115,45 @@ export function countNodeReads(expand, size) {
   return reads;
 }
 
+function sameOutput(candidate, { cases, seed }) {
+  const typical = compareOutputs(candidate, cases, seed, false);
+  const nearLimit = compareOutputs(candidate, cases, seed, true);
+  return {
+    held: typical.different + nearLimit.different === 0,
+    detail:
+      `typical inputs: ${typical.different} of ${cases} differ; ` +
+      `inputs near the limit: ${nearLimit.different} of ${cases} differ`,
+    counterexample: nearLimit.example ?? typical.example,
+  };
+}
+
+function fewerReads(candidate, { nodes }) {
+  const before = countNodeReads(published, nodes);
+  const after = countNodeReads(candidate, nodes);
+  return {
+    held: after < before,
+    detail: `published reads ${before} node ids, this version reads ${after}`,
+  };
+}
+
+// Every check also names a version that is known to be wrong. Second Look runs
+// that one first, and does not trust a check that lets it through.
 export default {
   'same-output-as-published': {
     params: { cases: { min: 1000, max: 500000 }, seed: { min: 1, max: 2 ** 31 } },
-    run({ file, cases, seed }) {
+    knownBad: (values) => sameOutput(withoutLastTerm, values),
+    run({ file, ...values }) {
       const candidate = subjects[file];
-      if (!candidate) return null;
-      const typical = compareOutputs(candidate, cases, seed, false);
-      const nearLimit = compareOutputs(candidate, cases, seed, true);
-      const broken = typical.different + nearLimit.different;
-      return {
-        held: broken === 0,
-        detail:
-          `typical inputs: ${typical.different} of ${cases} differ; ` +
-          `inputs near the limit: ${nearLimit.different} of ${cases} differ`,
-        counterexample: nearLimit.example ?? typical.example,
-      };
+      return candidate ? sameOutput(candidate, values) : null;
     },
   },
   'fewer-node-reads': {
     params: { nodes: { min: 10, max: 20000 } },
-    run({ file, nodes }) {
+    // The published function never reads fewer node ids than itself.
+    knownBad: (values) => fewerReads(published, values),
+    run({ file, ...values }) {
       const candidate = subjects[file];
-      if (!candidate) return null;
-      const before = countNodeReads(published, nodes);
-      const after = countNodeReads(candidate, nodes);
-      return {
-        held: after < before,
-        detail: `published reads ${before} node ids, this version reads ${after}`,
-      };
+      return candidate ? fewerReads(candidate, values) : null;
     },
   },
 };

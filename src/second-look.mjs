@@ -136,8 +136,14 @@ export async function recheck(claim, { checks, root }) {
   const check = checks[claim.check];
   const { values, problem } = readArguments(claim, check.params);
   if (problem) return unchecked(problem);
+  // A check that cannot fail looks exactly like a pass, so it first has to catch
+  // a version that is known to be wrong, with the same arguments.
   let result;
   try {
+    const control = await check.knownBad?.(values);
+    if (control?.held !== false) {
+      return unchecked(`"${claim.check}" did not catch its known bad version`);
+    }
     result = await check.run({ ...values, file: claim.about.path });
   } catch (error) {
     return unchecked(`the check stopped with an error: ${error.message}`);

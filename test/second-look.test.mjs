@@ -33,7 +33,9 @@ async function project(t) {
   return { directory, root };
 }
 
-const checksThat = (run) => ({ sum: { params: { cases: { min: 1, max: 10 } }, run } });
+const checksThat = (run, knownBad = () => ({ held: false })) => ({
+  sum: { params: { cases: { min: 1, max: 10 } }, knownBad, run },
+});
 const held = checksThat(() => ({ held: true, detail: 'fine' }));
 
 async function runTool(args, cwd = ROOT) {
@@ -147,6 +149,19 @@ test('a check that crashes or does not apply leaves the claim unchecked', async 
   const crash = checksThat(() => { throw new Error('boom'); });
   assert.match((await recheck(claim(), { checks: crash, root })).detail, /boom/);
   assert.match((await recheck(claim(), { checks: checksThat(() => null), root })).detail, /does not cover/);
+});
+
+test('a check that misses its known bad version proves nothing', async (t) => {
+  const { root } = await project(t);
+  const passes = () => ({ held: true, detail: 'fine' });
+  const blind = [passes, () => null, () => { throw new Error('boom'); }];
+  for (const knownBad of blind) {
+    const result = await recheck(claim(), { checks: checksThat(passes, knownBad), root });
+    assert.equal(result.verdict, UNCHECKED);
+  }
+  const missing = { sum: { ...held.sum, knownBad: undefined } };
+  const result = await recheck(claim(), { checks: missing, root });
+  assert.match(result.detail, /did not catch its known bad version/);
 });
 
 test('the worst claim decides the note', () => {

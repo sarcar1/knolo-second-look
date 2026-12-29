@@ -88,8 +88,28 @@ BROKEN    clean-slug
 | --- | --- | --- |
 | `HELD` | 0 | Every check ran and found nothing wrong. This is not proof. |
 | `BROKEN` | 1 | A check found an input where a claim is false. |
-| `UNCHECKED` | 2 | Nobody looked: no such check here, the file has changed, or the author said it can't be re-run. |
+| `UNCHECKED` | 2 | Nobody looked: no such check here, the file has changed, the check missed its known bad version, or the author said it can't be re-run. |
 | | 3 | The image doesn't match its pin, a claim block is malformed, or the command is wrong. |
+
+## A check has to prove it can fail
+
+A check that looks at the wrong thing never finds a problem, and that looks just
+like a pass. We made that mistake too: one of our own comparisons ran 15,703
+queries against the same small image and reported no differences.
+
+So every check also names a version that is known to be wrong:
+
+```js
+'clean-slug': {
+  params: { parts: { min: 1, max: 5 } },
+  knownBad: ({ parts }) => hasCleanEnds((title) => title, parts),
+  run: ({ file, parts }) =>
+    file === 'slug.mjs' ? hasCleanEnds(slug, parts) : null,
+}
+```
+
+Second Look runs `knownBad` first, with the same arguments. If the check doesn't
+catch it, the claim is `UNCHECKED`, whatever `run` would say.
 
 ## Why a received note can't run code
 
@@ -104,18 +124,19 @@ or stop one that never finishes.
 
 ## What is in the pack
 
-Five short notes an agent can search for on its own:
+Six short notes an agent can search for on its own:
 [write a claim](knowledge/shared/01-write-a-claim.md),
 [read a verdict](knowledge/shared/02-read-a-verdict.md),
 [test near the limit](knowledge/shared/03-test-near-the-limit.md),
-[a receipt is not a re-check](knowledge/shared/04-receipt-is-not-a-recheck.md) and
-[a note can't bring code](knowledge/shared/05-a-note-cannot-bring-code.md).
+[a receipt is not a re-check](knowledge/shared/04-receipt-is-not-a-recheck.md),
+[a note can't bring code](knowledge/shared/05-a-note-cannot-bring-code.md) and
+[prove the check can fail](knowledge/shared/06-prove-the-check-can-fail.md).
 Each image adds one version of the handoff note.
 
 | Image | SHA-256 | State root |
 | --- | --- | --- |
-| [`packs/first/handoff.v5`](packs/first/handoff.v5) | `111b90b12be7378ed3172ea97c8f0baf1e79e81b7252d9d8d2df3224e3460d13` | `sha256-17698a0ff1887676a1b51f1c322e07bbdb77b9225525961dd2661439e1fdfe97` |
-| [`packs/revised/handoff.v5`](packs/revised/handoff.v5) | `3d7e1a79ea75d3b13a0738177013359189a6a41b52fd419c4e801e64d011c7ed` | `sha256-d8003a000b5a42a3f24f0c94ad1a14214a636c7f5b75f8deeac55dcfa1c5bc2b` |
+| [`packs/first/handoff.v5`](packs/first/handoff.v5) | `e79f579c3ba37ba7a95da38c28f4caa487eedbacb5b37fa60cc95900b53ad4e1` | `sha256-bac62d44b08342ffae2d9e90321369bec5c4b7f98238749caaaa843f0987bb6a` |
+| [`packs/revised/handoff.v5`](packs/revised/handoff.v5) | `58727b4d0ab5fd13ee6bd85dab86ec9e42b9726ffa5d1ddff509462471744cff` | `sha256-854a22459e2e6f17e65928af474df11eca3352e29f720eb8018921a976f316f8` |
 
 Built with `@knolo/box@0.1.4` from the `files` scope only. The publish check
 reports no findings. [`proof/`](proof) has the receipt, the citation and the

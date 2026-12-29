@@ -6,7 +6,8 @@ export {
   BROKEN, HELD, UNCHECKED, mountPinned, overall, parseClaims, readClaims,
 } from './claims.mjs';
 
-async function readInside(root, relative) {
+// The bytes of a file inside root, or null if there is no such file there.
+export async function readInside(root, relative) {
   const base = await realpath(root);
   let file;
   try {

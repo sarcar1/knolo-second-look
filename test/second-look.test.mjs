@@ -277,7 +277,7 @@ test('the command separates a broken note, a held one and a bad pin', async () =
   ]);
   assert.equal(first.code, 1);
   assert.match(first.stdout, /BROKEN {4}same-output/);
-  assert.match(first.stdout, /smallest failing input/);
+  assert.match(first.stdout, /failing input:\n[^]*query: "[^]*actual: "/);
   assert.equal(revised.code, 0);
   assert.equal(JSON.parse(revised.stdout).verdict, HELD);
   assert.equal(wrong.code, 3);
@@ -285,12 +285,14 @@ test('the command separates a broken note, a held one and a bad pin', async () =
   assert.equal(usage.code, 3);
 });
 
+const PACK = path.join(ROOT, 'scripts/pack.mjs');
+
 test('packs and re-checks a note from another project', async (t) => {
   const { directory } = await project(t);
   const example = path.join(directory, 'slug');
   await cp(path.join(ROOT, 'examples/slug'), example, { recursive: true });
   const image = path.join(directory, 'note.v5');
-  const { stdout } = await exec(process.execPath, [path.join(ROOT, 'scripts/pack.mjs'), path.join(example, 'notes'), image]);
+  const { stdout } = await exec(process.execPath, [PACK, path.join(example, 'notes'), image, '--root', example]);
   const packed = JSON.parse(stdout);
   assert.deepEqual(packed.claims, ['clean-slug']);
   const args = [image, '--sha256', packed.sha256, '--checks', 'checks.mjs'];
@@ -298,8 +300,33 @@ test('packs and re-checks a note from another project', async (t) => {
   assert.equal(before.code, 1);
   assert.match(before.stdout, /BROKEN {4}clean-slug/);
   assert.match(before.stdout, /your check looks for a dash/);
+  assert.match(before.stdout, /failing input:\n +query: "-"\n/);
   await writeFile(path.join(example, 'slug.mjs'), 'export const slug = () => "x";\n');
   const after = await runTool(args, example);
   assert.equal(after.code, 2);
   assert.match(after.stdout, /has changed since the note was written/);
+  const actual = sha256(await readFile(path.join(example, 'slug.mjs')));
+  const late = path.join(directory, 'late.v5');
+  const packAgain = exec(process.execPath, [PACK, path.join(example, 'notes'), late, '--root', example]);
+  await assert.rejects(packAgain, ({ code, stderr }) => {
+    assert.equal(code, 3);
+    assert.equal(stderr, `Not packed.\nclean-slug: the SHA-256 of slug.mjs is ${actual}\n`);
+    return true;
+  });
+  await assert.rejects(readFile(late), /ENOENT/);
+});
+
+test('shows every field of a failing input', async (t) => {
+  const { directory, root } = await project(t);
+  const notes = path.join(directory, 'notes');
+  await mkdir(notes);
+  await writeFile(path.join(notes, 'note.md'), block(claim()));
+  const checks = path.join(directory, 'checks.mjs');
+  await writeFile(checks, `const wrong = { held: false, detail: 'wrong', counterexample: { list: [1, 2], got: 'x'.repeat(500), gap: undefined } };
+export default { sum: { tests: 'adds', params: { cases: { min: 1, max: 10 } }, knownBad: () => wrong, run: () => wrong } };`);
+  const image = path.join(directory, 'note.v5');
+  const packed = JSON.parse((await exec(process.execPath, [PACK, notes, image])).stdout);
+  const { code, stdout } = await runTool([image, '--sha256', packed.sha256, '--checks', checks, '--root', root]);
+  assert.equal(code, 1);
+  assert.match(stdout, /list: \[1,2\]\n +got: "x{199}\.\.\. \(--json shows all of it\)\n/);
 });

@@ -60,8 +60,12 @@ try {
         if (tests) console.log(`          your check ${tests}`);
         console.log(`          ${detail}`);
         if (counterexample) {
-          const { query, expected, actual } = counterexample;
-          console.log(`          smallest failing input: ${JSON.stringify({ query, expected, actual })}`);
+          console.log('          failing input:');
+          for (const [name, value] of Object.entries(counterexample)) {
+            const text = String(JSON.stringify(value));
+            const shown = text.length > 200 ? `${text.slice(0, 200)}... (--json shows all of it)` : text;
+            console.log(`            ${name}: ${shown}`);
+          }
         }
         console.log();
       }

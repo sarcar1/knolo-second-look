@@ -63,7 +63,7 @@ npm test
 {
   "id": "clean-slug",
   "says": "A slug never starts or ends with a dash.",
-  "about": { "path": "slug.mjs", "sha256": "<SHA-256 of slug.mjs>" },
+  "about": { "path": "slug.mjs", "sha256": "<64 hex digits>" },
   "check": "clean-slug",
   "with": { "parts": 3 }
 }
@@ -73,8 +73,12 @@ npm test
 Then packs the folder and sends the image with the pin it prints:
 
 ```bash
-npm run pack -- examples/slug/notes note.v5
+npm run pack -- examples/slug/notes note.v5 --root examples/slug
 ```
+
+With `--root`, a claim about a file that is missing or has changed isn't packed,
+and the message gives the right SHA-256. Put 64 zeros in the note at first and
+copy it from there.
 
 **2. The receiver** owns the check, a plain function in a module like
 [`examples/slug/checks.mjs`](examples/slug/checks.mjs), and runs:
@@ -89,14 +93,17 @@ BROKEN    clean-slug
           the note says: A slug never starts or ends with a dash.
           your check looks for a dash at either end of the slugs of short, awkward titles
           failed on title 4
-          smallest failing input: {"query":"-","expected":"no dash at either end","actual":"-"}
+          failing input:
+            query: "-"
+            expected: "no dash at either end"
+            actual: "-"
 ```
 
 | Result | Exit code | Meaning |
 | --- | --- | --- |
 | `HELD` | 0 | Every check ran and found nothing wrong. This is not proof. |
 | `BROKEN` | 1 | A check found an input where a claim is false. |
-| `UNCHECKED` | 2 | Nobody looked: no such check here, the file has changed, the check missed its known bad version, or the author said it can't be re-run. |
+| `UNCHECKED` | 2 | Nobody looked: no such check here, the file has changed, the check crashed or missed its known bad version, or the author said it can't be re-run. |
 | | 3 | The image doesn't match its pin, a claim block is malformed, or the command is wrong. |
 
 ## A check has to prove it can fail
@@ -119,6 +126,10 @@ So every check also names a version that is known to be wrong:
 
 Second Look runs `knownBad` first, with the same arguments. If the check doesn't
 catch it, the claim is `UNCHECKED`, whatever `run` would say.
+
+If the code you are checking may not crash either, catch that inside your check
+and return `held: false`. Second Look can't tell a crash in the code from a crash
+in the check.
 
 ## What a sender can't get past you
 

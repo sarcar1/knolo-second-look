@@ -60,7 +60,7 @@ Both sides install it in their own project. The example is a small one you can
 copy and run as it is:
 
 ```bash
-npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v2.4.0
+npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v2.4.1
 cp -r node_modules/knolo-second-look/examples/slug slug
 ```
 
@@ -169,13 +169,13 @@ Look isn't a sandbox.
 ## When the code under test misbehaves
 
 A hang or a crash must not look like a pass, so the command runs each claim in a
-thread of its own. This catches accidents. Code written to cheat the check needs
+process of its own. This catches accidents. Code written to cheat the check needs
 a sandbox.
 
 - After 60 seconds the check is stopped and the claim is `UNCHECKED`. Change the
   limit with `--timeout <seconds>`.
-- If the code calls `process.exit(0)`, the claim is `UNCHECKED`. Before version
-  2.2 that ended the whole command with exit code 0, the code for `HELD`.
+- If the code crashes or calls `process.exit(0)`, the claim is `UNCHECKED`. Before
+  version 2.2 an exit ended the whole command with code 0, the code for `HELD`.
 - Anything it prints goes to standard error, so `--json` output stays valid.
 - A check has to answer `true` or `false`. A forgotten `await` leaves a promise,
   which JavaScript counts as true, so that is `UNCHECKED` too.

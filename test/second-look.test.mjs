@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -405,6 +405,8 @@ test('code that misbehaves never turns into a pass', async (t) => {
   const run = await commandWith(t);
   const cases = [
     ['process.exit(0);', /ended before it gave a result/],
+    ['process.abort();', /ended before it gave a result/],
+    ['process.disconnect(); return held;', /ended before it gave a result/],
     ['await new Promise(() => {});', /ended before it gave a result/],
     ['for (;;);', /did not finish in 5 seconds/],
     ['await new Promise(() => setTimeout(() => { throw new Error("late"); }));', /error: late/],
@@ -425,11 +427,42 @@ test('code that misbehaves never turns into a pass', async (t) => {
 test('what the code prints or leaves running does not disturb the result', async (t) => {
   const run = await commandWith(t);
   const { code, stdout, stderr } = await run(
-    moduleThat('console.log("HELD"); setInterval(() => {}, 1000); return held;'), '--json'
+    moduleThat('console.log("HELD"); process.send("ready"); setInterval(() => {}, 1000); return held;'), '--json'
   );
   assert.equal(code, 0);
   assert.equal(JSON.parse(stdout).verdict, HELD);
   assert.equal(stderr, 'HELD\n');
+});
+
+test('stopping the command also stops the code it is running', async (t) => {
+  const { directory, root } = await project(t);
+  const notes = path.join(directory, 'notes');
+  await mkdir(notes);
+  await writeFile(path.join(notes, 'note.md'), block(claim()));
+  const image = path.join(directory, 'note.v5');
+  const { sha256: pin } = JSON.parse((await exec(process.execPath, [...PACK, notes, image])).stdout);
+  const checks = path.join(directory, 'checks.mjs');
+  await writeFile(checks, moduleThat('console.log(`pid ${process.pid}.`); for (;;);'));
+  const command = spawn(process.execPath, [PACK[0], image, '--sha256', pin, '--checks', checks, '--root', root]);
+  let printed = '';
+  for await (const part of command.stderr) {
+    printed += part;
+    if (/pid \d+\./.test(printed)) break;
+  }
+  const pid = Number(printed.match(/pid (\d+)\./)[1]);
+  command.kill();
+  for (let tries = 0; ; tries += 1) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      break;
+    }
+    if (tries === 50) {
+      process.kill(pid, 'SIGKILL');
+      assert.fail('the loop was still running');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 });
 
 test('a failing input that JSON cannot hold is still broken', async (t) => {

@@ -2,12 +2,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { mountPinned, readClaims, readInside } from './second-look.mjs';
+import { mountPinned, parseClaims, readClaims, readInside } from './second-look.mjs';
 
 const exec = promisify(execFile);
 const AGENT = 'second-look';
@@ -80,6 +80,7 @@ export async function packNotes(folder, out, { root } = {}) {
     const pin = sha256(image);
     const mounted = await mountPinned(image, { sha256: pin });
     const claims = readClaims(mounted);
+    await checkNothingLeftOut(folder, claims);
     if (root !== undefined) await checkFiles(claims, root);
     try {
       await writeFile(out, image, { flag: 'wx' });
@@ -90,6 +91,34 @@ export async function packNotes(folder, out, { root } = {}) {
     return { image: out, sha256: pin, stateRoot: mounted.stateRoot, claims: claims.map(({ id }) => id) };
   });
 }
+
+// Box skips some files, such as large ones and .html. The sender has to know when that drops a claim.
+async function checkNothingLeftOut(folder, claims) {
+  const packed = new Set(claims.map(({ id }) => id));
+  const problems = [];
+  for (const file of (await readdir(folder, { recursive: true })).sort()) {
+    if (/(^|[\\/])(node_modules|\.git)([\\/]|$)/.test(file)) continue;
+    const bytes = await readFile(path.join(folder, file)).catch(() => null);
+    if (!bytes) continue; // a folder
+    try {
+      for (const { id } of parseClaims(readText(bytes))) {
+        // Each packed claim accounts for one block, so a second one was left out.
+        if (!packed.delete(id)) problems.push(`${file}: the claim ${id} would be left out`);
+      }
+    } catch (error) {
+      problems.push(`${file}: ${error.message}`);
+    }
+  }
+  if (problems.length) {
+    throw new Error(
+      `Not packed.\n${problems.join('\n')}\nBox packs .md, .mdx, .markdown and .txt files with UTF-8 text, up to 256 KiB each, and leaves out folders such as dist.`
+    );
+  }
+}
+
+// Windows PowerShell can write UTF-16, which Box does not read as text.
+const readText = (bytes) =>
+  new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(bytes);
 
 // A receiver cannot check a claim about a file that has changed.
 async function checkFiles(claims, root) {

@@ -60,7 +60,7 @@ Both sides install it in their own project. The example is a small one you can
 copy and run as it is:
 
 ```bash
-npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v2.3.0
+npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v2.4.0
 cp -r node_modules/knolo-second-look/examples/slug slug
 ```
 
@@ -87,6 +87,9 @@ npx second-look pack slug/notes note.v5 --root slug
 With `--root`, a claim about a file that is missing or has changed isn't packed,
 and the message gives the right SHA-256. Put 64 zeros in the note at first and
 copy it from there.
+
+Nothing is packed either if a claim would be left out. Knolo Box skips files over
+256 KiB and types such as `.html`, and the message names each file it would skip.
 
 **2. The receiver** owns the check, a plain function in a module like
 [`slug/checks.mjs`](examples/slug/checks.mjs), and runs:
@@ -145,7 +148,7 @@ in the check.
   and Second Look prints the two together. A verdict is about the second one.
 - **A claim that quietly goes missing.** If any claim block in the image can't be
   read, Second Look refuses the whole image. Otherwise a mistyped claim would
-  look the same as no claim.
+  look the same as no claim. That includes a block inside a list or a quote.
 - **Faked output.** A claim can't contain line breaks or terminal codes, so it
   can't print a `HELD` line of its own.
 - **Two answers in one claim.** JSON lets a field appear twice and quietly keeps

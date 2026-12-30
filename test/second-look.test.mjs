@@ -82,12 +82,23 @@ test('refuses a note when one of its claims cannot be read', () => {
     bad.replace('```claim', '```claim json'),
     bad.replaceAll(/^/gm, '  '),
     bad.replaceAll(/^/gm, '> '),
+    ...['- ', '* ', '1. ', '2) ', '- [ ] ', '> - '].map((mark) => bad.replace('```claim', `${mark}\`\`\`claim`)),
+    bad.replace('```claim', '```{.claim}'),
+    bad.replace('```claim', '```\u00a0claim'),
   ];
   assert.equal(parseClaims(good + bad).length, 2);
   for (const text of written) {
     assert.throws(() => parseClaims(good + text), /could not be read|could not be used/, text);
     assert.throws(() => parseClaims(text + good), /could not be read|could not be used/, text);
   }
+});
+
+test('reads a long hostile note quickly', () => {
+  const started = performance.now();
+  assert.throws(() => parseClaims('```claim\n'.repeat(200_000)), /could not be read/);
+  assert.throws(() => parseClaims(`\`\`\`claim\n${'`'.repeat(1_000_000)}`), /could not be read/);
+  // The first one took minutes when every opening searched to the end.
+  assert.ok(performance.now() - started < 5000);
 });
 
 test('a claim cannot fake lines of output', () => {
@@ -314,6 +325,33 @@ test('packs and re-checks a note from another project', async (t) => {
     return true;
   });
   await assert.rejects(readFile(late), /ENOENT/);
+});
+
+test('does not pack when a claim would be left out', async (t) => {
+  const { directory } = await project(t);
+  const notes = path.join(directory, 'notes');
+  await mkdir(path.join(notes, 'node_modules'), { recursive: true });
+  const image = path.join(directory, 'note.v5');
+  const text = block(claim({ id: 'other' }));
+  await writeFile(path.join(notes, 'note.md'), block(claim()));
+  await writeFile(path.join(notes, 'node_modules/readme.md'), text);
+  await writeFile(path.join(notes, 'plain.html'), '<p>No claim here.</p>');
+  const leftOut = [
+    ['page.html', text],
+    ['README', text],
+    ['large.md', text + 'Filler.\n'.repeat(40_000)],
+    ['utf16.md', Buffer.from(`\ufeff${text}`, 'utf16le')],
+    ['same-id.html', block(claim())],
+  ];
+  for (const [name, content] of leftOut) {
+    await writeFile(path.join(notes, name), content);
+    const { code, stderr } = await runTool(['pack', notes, image]);
+    assert.equal(code, 3, name);
+    assert.match(stderr, /^Not packed\.\n.*: the claim (other|adds-up) would be left out\n/, name);
+    await assert.rejects(readFile(image), /ENOENT/);
+    await rm(path.join(notes, name));
+  }
+  assert.equal((await runTool(['pack', notes, image])).code, 0);
 });
 
 // Packs the usual claim and returns a way to run the command with other checks.

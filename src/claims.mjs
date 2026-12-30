@@ -8,9 +8,12 @@ export const UNCHECKED = 'UNCHECKED';
 
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SHA256 = /^[0-9a-f]{64}$/;
-const FENCE = /^```claim[ \t]*\r?\n([\s\S]*?)^```[ \t]*$/gm;
-// Anything that looks like the start of a claim block, however it is written.
-const OPENER = /^[ \t>]*(?:`{3,}|~{3,})[ \t]*claims?\b.*$/gim;
+// The body stops at the next fence. A search to the end of the note for every
+// opening would let a note with thousands of them hang the reader.
+const FENCE = /^```claim[ \t]*\r?\n((?:(?!```)[^\n]*\n)*)```[ \t]*$/gm;
+// Anything that looks like the start of a claim block, however it is written:
+// in a quote, in a list, or with other marks around the word.
+const OPENER = /^(?:[ \t>*+-]|\d+[.)]|\[[ x]\])*(?:`{3,}|~{3,})[^\p{L}\p{N}`~\r\n]*claims?\b.*$/gimu;
 // Line breaks, terminal codes and direction marks could fake lines of output.
 export const UNPRINTABLE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}]/u;
 const JSON_STRING = /"(?:[^"\\]|\\.)*"(\s*:)?/g;
@@ -68,7 +71,7 @@ export function parseClaims(text) {
   // Packing can also cut a claim in two when a long note has no headings.
   if ((text.match(OPENER) ?? []).length !== blocks.length) {
     throw new Error(
-      'A claim block could not be read. Start it with ```claim and end it with ```, each alone on a line without spaces in front. In a long note, give each claim its own heading, or it can be cut in two when the note is packed.'
+      'A claim block could not be read. Start it with ```claim and end it with ```, each alone on a line with nothing in front, so not in a list or a quote. In a long note, give each claim its own heading, or it can be cut in two when the note is packed.'
     );
   }
   for (const [, body] of blocks) {

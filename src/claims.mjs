@@ -12,7 +12,7 @@ const FENCE = /^```claim[ \t]*\r?\n([\s\S]*?)^```[ \t]*$/gm;
 // Anything that looks like the start of a claim block, however it is written.
 const OPENER = /^[ \t>]*(?:`{3,}|~{3,})[ \t]*claims?\b.*$/gim;
 // Line breaks, terminal codes and direction marks could fake lines of output.
-const UNPRINTABLE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}]/u;
+export const UNPRINTABLE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}]/u;
 const JSON_STRING = /"(?:[^"\\]|\\.)*"(\s*:)?/g;
 const MAX_TEXT = 300;
 const KEYS = new Set(['id', 'says', 'about', 'check', 'with', 'why']);
@@ -188,6 +188,10 @@ export async function recheck(claim, { checks, readSubject }) {
     return unchecked(`the check stopped with an error: ${error.message}`);
   }
   if (!result) return unchecked(`"${claim.check}" does not cover ${claim.about.path}`);
+  // A forgotten await leaves a promise here, and a promise counts as true.
+  if (typeof result.held !== 'boolean') {
+    return unchecked(`"${claim.check}" did not answer true or false`);
+  }
   return {
     ...base,
     // The sender wrote "says". The receiver wrote this.

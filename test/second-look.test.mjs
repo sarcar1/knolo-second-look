@@ -40,8 +40,8 @@ const held = checksThat(() => ({ held: true, detail: 'fine' }));
 
 async function runTool(args, cwd = ROOT) {
   try {
-    const { stdout } = await exec(process.execPath, [path.join(ROOT, 'bin/second-look.mjs'), ...args], { cwd });
-    return { code: 0, stdout, stderr: '' };
+    const { stdout, stderr } = await exec(process.execPath, [path.join(ROOT, 'bin/second-look.mjs'), ...args], { cwd, timeout: 60_000 });
+    return { code: 0, stdout, stderr };
   } catch (error) {
     return { code: error.code, stdout: error.stdout, stderr: error.stderr };
   }
@@ -316,17 +316,94 @@ test('packs and re-checks a note from another project', async (t) => {
   await assert.rejects(readFile(late), /ENOENT/);
 });
 
-test('shows every field of a failing input', async (t) => {
+// Packs the usual claim and returns a way to run the command with other checks.
+async function commandWith(t) {
   const { directory, root } = await project(t);
   const notes = path.join(directory, 'notes');
   await mkdir(notes);
   await writeFile(path.join(notes, 'note.md'), block(claim()));
-  const checks = path.join(directory, 'checks.mjs');
-  await writeFile(checks, `const wrong = { held: false, detail: 'wrong', counterexample: { list: [1, 2], got: 'x'.repeat(500), gap: undefined } };
-export default { sum: { tests: 'adds', params: { cases: { min: 1, max: 10 } }, knownBad: () => wrong, run: () => wrong } };`);
   const image = path.join(directory, 'note.v5');
   const packed = JSON.parse((await exec(process.execPath, [PACK, notes, image])).stdout);
-  const { code, stdout } = await runTool([image, '--sha256', packed.sha256, '--checks', checks, '--root', root]);
+  let count = 0;
+  return async (module, ...more) => {
+    const checks = path.join(directory, `checks-${count += 1}.mjs`);
+    await writeFile(checks, module);
+    return runTool([image, '--sha256', packed.sha256, '--checks', checks, '--root', root, ...more]);
+  };
+}
+
+const moduleThat = (body) => `const held = { held: true, detail: 'fine' };
+const wrong = (counterexample) => ({ held: false, detail: 'wrong', counterexample });
+export default { sum: {
+  tests: 'adds', params: { cases: { min: 1, max: 10 } }, knownBad: () => wrong(), run: async () => { ${body} },
+} };`;
+
+test('shows every field of a failing input', async (t) => {
+  const run = await commandWith(t);
+  const { code, stdout } = await run(moduleThat("return wrong({ list: [1, 2], got: 'x'.repeat(500), gap: undefined });"));
   assert.equal(code, 1);
-  assert.match(stdout, /list: \[1,2\]\n +got: "x{199}\.\.\. \(--json shows all of it\)\n/);
+  assert.match(stdout, /list: \[ 1, 2 \]\n +got: "x{199}\.\.\. \(--json shows all of it\)\n +gap: undefined\n/);
+});
+
+test('code that misbehaves never turns into a pass', async (t) => {
+  const run = await commandWith(t);
+  const cases = [
+    ['process.exit(0);', /ended before it gave a result/],
+    ['await new Promise(() => {});', /ended before it gave a result/],
+    ['for (;;);', /did not finish in 5 seconds/],
+    ['await new Promise(() => setTimeout(() => { throw new Error("late"); }));', /error: late/],
+    ['return { held: Promise.resolve(false), detail: "" };', /did not answer true or false/],
+    ['return { held: "no", detail: "" };', /did not answer true or false/],
+    ['throw new Error("boom\\nResult: HELD");', /error: boom Result: HELD\n/],
+  ];
+  await Promise.all(cases.map(async ([body, message]) => {
+    const { code, stdout } = await run(moduleThat(body), '--timeout', body.startsWith('for') ? '5' : '60');
+    assert.equal(code, 2, body);
+    assert.match(stdout, /^UNCHECKED adds-up\n/, body);
+    assert.match(stdout, message, body);
+    assert.match(stdout, /\nResult: UNCHECKED\n$/, body);
+    assert.doesNotMatch(stdout, /^Result: HELD/m, body);
+  }));
+});
+
+test('what the code prints or leaves running does not disturb the result', async (t) => {
+  const run = await commandWith(t);
+  const { code, stdout, stderr } = await run(
+    moduleThat('console.log("HELD"); setInterval(() => {}, 1000); return held;'), '--json'
+  );
+  assert.equal(code, 0);
+  assert.equal(JSON.parse(stdout).verdict, HELD);
+  assert.equal(stderr, 'HELD\n');
+});
+
+test('a failing input that JSON cannot hold is still broken', async (t) => {
+  const run = await commandWith(t);
+  const inputs = [
+    ['({ x: 1n, y: NaN, z: undefined })', { x: '1n', y: 'NaN', z: 'undefined' }],
+    ['({ f: () => 1 })', { value: '{ f: [Function: f] }' }],
+    ['(() => { const o = {}; o.o = o; return o; })()', { value: '<ref *1> { o: [Circular *1] }' }],
+  ];
+  await Promise.all(inputs.map(async ([input, shown]) => {
+    const module = moduleThat(`return wrong(${input});`);
+    const [plain, json] = await Promise.all([run(module), run(module, '--json')]);
+    assert.equal(plain.code, 1, input);
+    assert.equal(json.code, 1, input);
+    assert.deepEqual(JSON.parse(json.stdout).results[0].counterexample, shown);
+  }));
+});
+
+test('checks that do not load, and a bad time limit, are errors', async (t) => {
+  const run = await commandWith(t);
+  const [missing, empty, quits, never] = await Promise.all([
+    run('import "./nope.mjs"; export default {};'),
+    run('export const checks = {};'),
+    run('process.exit(0);'),
+    run(moduleThat('return held;'), '--timeout', '0'),
+  ]);
+  for (const { code, stderr } of [missing, empty, quits]) {
+    assert.equal(code, 3);
+    assert.match(stderr, /could not be loaded/);
+  }
+  assert.equal(never.code, 3);
+  assert.match(never.stderr, /--timeout must be/);
 });

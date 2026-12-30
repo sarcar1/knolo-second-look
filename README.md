@@ -103,8 +103,8 @@ BROKEN    clean-slug
 | --- | --- | --- |
 | `HELD` | 0 | Every check ran and found nothing wrong. This is not proof. |
 | `BROKEN` | 1 | A check found an input where a claim is false. |
-| `UNCHECKED` | 2 | Nobody looked: no such check here, the file has changed, the check crashed or missed its known bad version, or the author said it can't be re-run. |
-| | 3 | The image doesn't match its pin, a claim block is malformed, or the command is wrong. |
+| `UNCHECKED` | 2 | Nobody looked: no such check here, the file has changed, the check crashed, ran out of time or missed its known bad version, or the author said it can't be re-run. |
+| | 3 | The image doesn't match its pin, a claim block is malformed, your checks don't load, or the command is wrong. |
 
 ## A check has to prove it can fail
 
@@ -153,8 +153,22 @@ in the check.
   SHA-256 in the note. If it changed, the claim is `UNCHECKED`.
 - The image must match a pin you supply. There is no option to skip it.
 
-Your own check still runs with your permissions. Second Look doesn't sandbox it
-or stop one that never finishes.
+Your own check, and the code it tests, still run with your permissions. Second
+Look isn't a sandbox.
+
+## When the code under test misbehaves
+
+A hang or a crash must not look like a pass, so the command runs each claim in a
+thread of its own. This catches accidents. Code written to cheat the check needs
+a sandbox.
+
+- After 60 seconds the check is stopped and the claim is `UNCHECKED`. Change the
+  limit with `--timeout <seconds>`.
+- If the code calls `process.exit(0)`, the claim is `UNCHECKED`. Before version
+  2.2 that ended the whole command with exit code 0, the code for `HELD`.
+- Anything it prints goes to standard error, so `--json` output stays valid.
+- A check has to answer `true` or `false`. A forgotten `await` leaves a promise,
+  which JavaScript counts as true, so that is `UNCHECKED` too.
 
 ## What is in the pack
 

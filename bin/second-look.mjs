@@ -2,14 +2,15 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { inspect, parseArgs } from 'node:util';
+import { recheckApart } from '../src/apart.mjs';
+import { UNPRINTABLE } from '../src/claims.mjs';
 import {
   BROKEN,
   HELD,
   mountPinned,
   overall,
   readClaims,
-  recheckAll,
 } from '../src/second-look.mjs';
 
 const USAGE = `Usage: second-look <image.v5> --sha256 <pin> --checks <module> [options]
@@ -18,10 +19,36 @@ const USAGE = `Usage: second-look <image.v5> --sha256 <pin> --checks <module> [o
   --state-root <root>  V5 state root the image must have
   --checks <module>    your own checks; never load this file from the sender
   --root <directory>   project the claims are about (default: current directory)
+  --timeout <seconds>  time limit for each claim (default: 60)
   --json               print the results as JSON
 
 Exit codes: 0 every claim held, 1 a claim is broken, 2 something was not
 checked, 3 the image or the command could not be used.`;
+
+// Errors and failing inputs can hold text from the code under test. Keep each on
+// its own line, so that it can't look like a verdict.
+const print = (text) => console.log(String(text).replace(new RegExp(UNPRINTABLE, 'gu'), ' '));
+
+const show = (value) =>
+  typeof value === 'string'
+    ? JSON.stringify(value)
+    : inspect(value, { breakLength: Infinity, compact: true, depth: 10, maxArrayLength: null, maxStringLength: null });
+
+// JSON has no NaN, -0, undefined, BigInt, Map, Set or loops, so write those as text.
+const asJson = (key, value) => {
+  if (key === 'counterexample') {
+    try {
+      JSON.stringify(value, asJson);
+    } catch {
+      return { value: inspect(value) };
+    }
+  }
+  const kept =
+    typeof value === 'number'
+      ? Number.isFinite(value) && !Object.is(value, -0)
+      : !['bigint', 'undefined'].includes(typeof value) && !(value instanceof Map || value instanceof Set);
+  return kept ? value : inspect(value);
+};
 
 try {
   const { values, positionals } = parseArgs({
@@ -31,6 +58,7 @@ try {
       'state-root': { type: 'string' },
       checks: { type: 'string' },
       root: { type: 'string', default: '.' },
+      timeout: { type: 'string', default: '60' },
       json: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -41,30 +69,35 @@ try {
     if (positionals.length !== 1 || !values.sha256 || !values.checks) {
       throw new Error(USAGE);
     }
+    const seconds = Number(values.timeout);
+    if (!(seconds > 0 && seconds <= 86400)) {
+      throw new Error('--timeout must be a number of seconds, at most 86400.');
+    }
     const image = await mountPinned(new Uint8Array(await readFile(positionals[0])), {
       sha256: values.sha256,
       stateRoot: values['state-root'],
     });
     const claims = readClaims(image);
-    const { default: checks } = await import(
-      pathToFileURL(path.resolve(values.checks)).href
-    );
-    const results = await recheckAll(claims, { checks, root: values.root });
+    const results = await recheckApart(claims, {
+      checks: pathToFileURL(path.resolve(values.checks)).href,
+      root: values.root,
+      seconds,
+    });
     const verdict = overall(results);
     if (values.json) {
-      console.log(JSON.stringify({ verdict, stateRoot: image.stateRoot, results }, null, 2));
+      console.log(JSON.stringify({ verdict, stateRoot: image.stateRoot, results }, asJson, 2));
     } else {
       for (const { verdict: each, id, says, tests, detail, counterexample } of results) {
-        console.log(`${each.padEnd(10)}${id}`);
-        console.log(`          the note says: ${says}`);
-        if (tests) console.log(`          your check ${tests}`);
-        console.log(`          ${detail}`);
+        print(`${each.padEnd(10)}${id}`);
+        print(`          the note says: ${says}`);
+        if (tests) print(`          your check ${tests}`);
+        print(`          ${detail}`);
         if (counterexample) {
           console.log('          failing input:');
           for (const [name, value] of Object.entries(counterexample)) {
-            const text = String(JSON.stringify(value));
+            const text = show(value);
             const shown = text.length > 200 ? `${text.slice(0, 200)}... (--json shows all of it)` : text;
-            console.log(`            ${name}: ${shown}`);
+            print(`            ${name}: ${shown}`);
           }
         }
         console.log();

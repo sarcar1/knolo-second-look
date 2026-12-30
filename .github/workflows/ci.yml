@@ -21,6 +21,18 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm run replay
+      - name: Follow the README in another project
+        shell: bash
+        run: |
+          npm pack --silent
+          mkdir ../other && mv knolo-second-look-*.tgz ../other/tool.tgz && cd ../other
+          npm init -y > /dev/null
+          npm install --save-dev --ignore-scripts --no-audit --no-fund ./tool.tgz
+          cp -r node_modules/knolo-second-look/examples/slug slug
+          npx second-look pack slug/notes note.v5 --root slug | tee pin.json
+          code=0
+          npx second-look note.v5 --sha256 "$(node -p 'require("./pin.json").sha256')" --checks slug/checks.mjs --root slug || code=$?
+          test "$code" = 1
   # GitHub often has few free Macs. One Intel Mac tests all three versions.
   verify-macos:
     name: verify (macos-15-intel, 20 + 22 + 24)

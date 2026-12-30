@@ -56,6 +56,14 @@ npm test
 
 ## Use it for your own handoffs
 
+Both sides install it in their own project. The example is a small one you can
+copy and run as it is:
+
+```bash
+npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v2.3.0
+cp -r node_modules/knolo-second-look/examples/slug slug
+```
+
 **1. The sender** adds a claim block to a Markdown note:
 
 ````markdown
@@ -73,7 +81,7 @@ npm test
 Then packs the folder and sends the image with the pin it prints:
 
 ```bash
-npm run pack -- examples/slug/notes note.v5 --root examples/slug
+npx second-look pack slug/notes note.v5 --root slug
 ```
 
 With `--root`, a claim about a file that is missing or has changed isn't packed,
@@ -81,11 +89,10 @@ and the message gives the right SHA-256. Put 64 zeros in the note at first and
 copy it from there.
 
 **2. The receiver** owns the check, a plain function in a module like
-[`examples/slug/checks.mjs`](examples/slug/checks.mjs), and runs:
+[`slug/checks.mjs`](examples/slug/checks.mjs), and runs:
 
 ```bash
-node bin/second-look.mjs note.v5 --sha256 <pin> \
-  --checks examples/slug/checks.mjs --root examples/slug
+npx second-look note.v5 --sha256 <pin> --checks slug/checks.mjs --root slug
 ```
 
 ```text

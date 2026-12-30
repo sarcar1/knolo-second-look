@@ -285,14 +285,14 @@ test('the command separates a broken note, a held one and a bad pin', async () =
   assert.equal(usage.code, 3);
 });
 
-const PACK = path.join(ROOT, 'scripts/pack.mjs');
+const PACK = [path.join(ROOT, 'bin/second-look.mjs'), 'pack'];
 
 test('packs and re-checks a note from another project', async (t) => {
   const { directory } = await project(t);
   const example = path.join(directory, 'slug');
   await cp(path.join(ROOT, 'examples/slug'), example, { recursive: true });
   const image = path.join(directory, 'note.v5');
-  const { stdout } = await exec(process.execPath, [PACK, path.join(example, 'notes'), image, '--root', example]);
+  const { stdout } = await exec(process.execPath, [...PACK, path.join(example, 'notes'), image, '--root', example]);
   const packed = JSON.parse(stdout);
   assert.deepEqual(packed.claims, ['clean-slug']);
   const args = [image, '--sha256', packed.sha256, '--checks', 'checks.mjs'];
@@ -307,7 +307,7 @@ test('packs and re-checks a note from another project', async (t) => {
   assert.match(after.stdout, /has changed since the note was written/);
   const actual = sha256(await readFile(path.join(example, 'slug.mjs')));
   const late = path.join(directory, 'late.v5');
-  const packAgain = exec(process.execPath, [PACK, path.join(example, 'notes'), late, '--root', example]);
+  const packAgain = exec(process.execPath, [...PACK, path.join(example, 'notes'), late, '--root', example]);
   await assert.rejects(packAgain, ({ code, stderr }) => {
     assert.equal(code, 3);
     assert.equal(stderr, `Not packed.\nclean-slug: the SHA-256 of slug.mjs is ${actual}\n`);
@@ -323,7 +323,7 @@ async function commandWith(t) {
   await mkdir(notes);
   await writeFile(path.join(notes, 'note.md'), block(claim()));
   const image = path.join(directory, 'note.v5');
-  const packed = JSON.parse((await exec(process.execPath, [PACK, notes, image])).stdout);
+  const packed = JSON.parse((await exec(process.execPath, [...PACK, notes, image])).stdout);
   let count = 0;
   return async (module, ...more) => {
     const checks = path.join(directory, `checks-${count += 1}.mjs`);
@@ -337,6 +337,24 @@ const wrong = (counterexample) => ({ held: false, detail: 'wrong', counterexampl
 export default { sum: {
   tests: 'adds', params: { cases: { min: 1, max: 10 } }, knownBad: () => wrong(), run: async () => { ${body} },
 } };`;
+
+test('packs and checks when it is installed in another project', async (t) => {
+  const { directory } = await project(t);
+  const modules = path.join(directory, 'node_modules');
+  const installed = path.join(modules, 'knolo-second-look');
+  const { files } = await readJson(path.join(ROOT, 'package.json'));
+  for (const name of [...files, 'package.json']) {
+    await cp(path.join(ROOT, name), path.join(installed, name), { recursive: true });
+  }
+  await symlink(path.join(ROOT, 'node_modules/@knolo'), path.join(modules, '@knolo'), 'junction');
+  const tool = path.join(installed, 'bin/second-look.mjs');
+  const slug = path.join(installed, 'examples/slug');
+  const pack = () => exec(process.execPath, [tool, 'pack', path.join(slug, 'notes'), 'note.v5', '--root', slug], { cwd: directory });
+  const pin = JSON.parse((await pack()).stdout).sha256;
+  const again = exec(process.execPath, [tool, 'note.v5', '--sha256', pin, '--checks', path.join(slug, 'checks.mjs'), '--root', slug], { cwd: directory });
+  await assert.rejects(again, ({ code, stdout }) => code === 1 && /BROKEN {4}clean-slug/.test(stdout));
+  await assert.rejects(pack(), ({ code, stderr }) => code === 3 && stderr === 'note.v5 already exists.\n');
+});
 
 test('shows every field of a failing input', async (t) => {
   const run = await commandWith(t);

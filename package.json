@@ -1,14 +1,15 @@
 {
   "name": "knolo-second-look",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
   "description": "Re-run the claims in an agent handoff before you trust them. A Knolo Knowledge Pack and a small checker.",
   "bin": { "second-look": "bin/second-look.mjs" },
+  "files": ["bin", "src", "examples"],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "pack": "node scripts/pack.mjs",
+    "pack": "node bin/second-look.mjs pack",
     "demo": "node scripts/demo.mjs",
     "replay": "node scripts/replay.mjs",
     "test": "node --test test/second-look.test.mjs"

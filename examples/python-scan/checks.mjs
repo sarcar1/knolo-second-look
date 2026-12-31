@@ -1,9 +1,6 @@
 // The receiver wrote this check. It writes small Python files itself, so it knows
 // where every function is without asking the scanner under test.
-import { scanPython as first } from './scan-first.mjs';
 import { scanPython as fixed } from './scan-fixed.mjs';
-
-const versions = { 'scan-first.mjs': first, 'scan-fixed.mjs': fixed };
 
 // Everyday sentences. The line breaks fall wherever the text happens to wrap.
 // Without the one that has a colon, this check never finds the bug.
@@ -81,9 +78,10 @@ export default {
     // Misses only the twelfth function in a file, so the check has to be sensitive.
     knownBad: (values) =>
       findsEveryFunction((...args) => fixed(...args).filter((_, i) => i !== 11), values),
-    run({ file, ...values }) {
-      const scan = versions[file];
-      return scan ? findsEveryFunction(scan, values) : null;
+    // "url" is the exact file whose SHA-256 was compared, not some other copy.
+    async run({ url, ...values }) {
+      const { scanPython } = await import(url);
+      return scanPython ? findsEveryFunction(scanPython, values) : null;
     },
   },
 };

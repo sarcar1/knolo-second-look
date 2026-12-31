@@ -64,6 +64,11 @@ test('refuses a malformed claim instead of skipping it', () => {
     [JSON.stringify(claim({ check: null })), /must say why/],
     [JSON.stringify(claim({ about: { path: 'a.txt', sha256: 'ABC' } })), /about\.sha256/],
     [JSON.stringify(claim({ with: [5] })), /"with" must be an object/],
+    // Nobody would see these, so a sender must not believe they were read.
+    [JSON.stringify(claim({ about: { ...claim().about, lines: '1-5' } })), /unknown field "about\.lines"/],
+    [JSON.stringify(claim({ why: 'only tried on Linux' })), /"why" would not be shown/],
+    [JSON.stringify(claim({ check: null, why: 'needs a person' })), /"with" does nothing/],
+    [JSON.stringify(claim({ check: null, with: undefined, why: 'x', about: 'a.txt' })), /about\.path/],
   ];
   for (const [body, message] of bad) {
     assert.throws(() => parseClaims(`\`\`\`claim\n${body}\n\`\`\`\n`), message);
@@ -195,7 +200,7 @@ test('never runs a check when the claim does not fit it', async (t) => {
   let runs = 0;
   const checks = checksThat(() => { runs += 1; return { held: true, detail: '' }; });
   const cases = [
-    [claim({ check: null, why: 'needs a person' }), /needs a person/],
+    [claim({ check: null, with: undefined, why: 'needs a person' }), /needs a person/],
     [claim({ check: 'other' }), /no check called/],
     [claim({ check: 'constructor' }), /no check called/],
     [claim({ with: { cases: 11 } }), /from 1 to 10/],
@@ -364,7 +369,7 @@ async function commandWith(t) {
   const packed = JSON.parse((await exec(process.execPath, [...PACK, notes, image])).stdout);
   let count = 0;
   return async (module, ...more) => {
-    const checks = path.join(directory, `checks-${count += 1}.mjs`);
+    const checks = path.join(root, `checks-${count += 1}.mjs`);
     await writeFile(checks, module);
     return runTool([image, '--sha256', packed.sha256, '--checks', checks, '--root', root, ...more]);
   };
@@ -392,6 +397,47 @@ test('packs and checks when it is installed in another project', async (t) => {
   const again = exec(process.execPath, [tool, 'note.v5', '--sha256', pin, '--checks', path.join(slug, 'checks.mjs'), '--root', slug], { cwd: directory });
   await assert.rejects(again, ({ code, stdout }) => code === 1 && /BROKEN {4}clean-slug/.test(stdout));
   await assert.rejects(pack(), ({ code, stderr }) => code === 3 && stderr === 'note.v5 already exists.\n');
+});
+
+test('a check tests the file whose SHA-256 was compared, not another copy', async (t) => {
+  const { directory } = await project(t);
+  // The receiver has a good copy next to the checks. The note is about a bad one.
+  const [mine, theirs, notes] = ['mine', 'theirs', 'notes'].map((name) => path.join(directory, name));
+  for (const folder of [mine, theirs, notes]) await mkdir(folder);
+  const bad = 'export const add = () => 0;\n';
+  await writeFile(path.join(mine, 'add.mjs'), 'export const add = (a, b) => a + b;\n');
+  await writeFile(path.join(theirs, 'add.mjs'), bad);
+  await writeFile(path.join(notes, 'note.md'), block(claim({ about: { path: 'add.mjs', sha256: sha256(bad) } })));
+  const image = path.join(directory, 'note.v5');
+  const { sha256: pin } = JSON.parse((await exec(process.execPath, [...PACK, notes, image, '--root', theirs])).stdout);
+  const checkWith = async (folder, run) => {
+    const checks = path.join(folder, 'checks.mjs');
+    await writeFile(checks, `import { add } from './add.mjs';
+const test = (add) => ({ held: add(1, 2) === 3, detail: 'one sum' });
+export default { sum: {
+  tests: 'adds', params: { cases: { min: 1, max: 10 } }, knownBad: () => test(() => 0), run: ${run},
+} };`);
+    return runTool([image, '--sha256', pin, '--checks', checks, '--root', theirs]);
+  };
+  const ownCopy = await checkWith(mine, '({ file, ...values }) => test(add)');
+  assert.equal(ownCopy.code, 2);
+  assert.match(ownCopy.stdout, /outside this project and did not use the "url" of add\.mjs/);
+  const exact = await checkWith(mine, 'async ({ url }) => test((await import(url)).add)');
+  assert.equal(exact.code, 1);
+  assert.match(exact.stdout, /^BROKEN {4}adds-up\n/);
+  // Checks inside the project may import the file themselves.
+  assert.equal((await checkWith(theirs, '() => test(add)')).code, 1);
+});
+
+test('a check cannot name a parameter that Second Look fills in', async (t) => {
+  const { root } = await project(t);
+  for (const name of ['file', 'url']) {
+    const checks = checksThat(() => ({ held: true, detail: 'fine' }));
+    checks.sum.params = { [name]: { min: 1, max: 10 } };
+    const result = await recheck(claim({ with: { [name]: 5 } }), { checks, root });
+    assert.equal(result.verdict, UNCHECKED);
+    assert.match(result.detail, /can't have a parameter called/);
+  }
 });
 
 test('shows every field of a failing input', async (t) => {

@@ -1,5 +1,4 @@
 // The receiver wrote this check. It tries short titles built from awkward parts.
-import { slug } from './slug.mjs';
 
 const PARTS = ['Ann', 'b2', ' ', '-', '!', '...', 'é'];
 
@@ -29,7 +28,8 @@ export default {
     params: { parts: { min: 1, max: 5 } },
     // A version that is certainly wrong. The check must catch it first.
     knownBad: ({ parts }) => hasCleanEnds((title) => title, parts),
-    run: ({ file, parts }) =>
-      file === 'slug.mjs' ? hasCleanEnds(slug, parts) : null,
+    // "url" is the exact file whose SHA-256 was compared, not some other copy.
+    run: async ({ file, url, parts }) =>
+      file === 'slug.mjs' ? hasCleanEnds((await import(url)).slug, parts) : null,
   },
 };

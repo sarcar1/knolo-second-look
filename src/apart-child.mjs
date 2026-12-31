@@ -15,7 +15,7 @@ const { claim, checks: url, root } = await new Promise((resolve) => process.once
 const { default: checks } = await import(url);
 if (!checks) throw new Error('it has no default export');
 process.send({ loaded: true });
-const result = await recheck(claim, { checks, root });
+const result = await recheck(claim, { checks, root, checksUrl: url });
 try {
   answer({ result });
 } catch {

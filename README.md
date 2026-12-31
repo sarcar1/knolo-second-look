@@ -60,7 +60,7 @@ Both sides install it in their own project. The example is a small one you can
 copy and run as it is:
 
 ```bash
-npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v2.5.0
+npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v3.0.0
 cp -r node_modules/knolo-second-look/examples/slug slug
 ```
 
@@ -113,7 +113,7 @@ BROKEN    clean-slug
 | --- | --- | --- |
 | `HELD` | 0 | Every check ran and found nothing wrong. This is not proof. |
 | `BROKEN` | 1 | A check found an input where a claim is false. |
-| `UNCHECKED` | 2 | Nobody looked: no such check here, the file has changed, the check crashed, ran out of time or missed its known bad version, or the author said it can't be re-run. |
+| `UNCHECKED` | 2 | Nobody looked: no such check here, the file has changed, the check may have tested another copy, it crashed, ran out of time or missed its known bad version, or the author said it can't be re-run. |
 | | 3 | The image doesn't match its pin, a claim block is malformed, your checks don't load, or the command is wrong. |
 
 ## A check has to prove it can fail
@@ -129,13 +129,19 @@ So every check also names a version that is known to be wrong:
   tests: 'looks for a dash at either end of the slugs of short, awkward titles',
   params: { parts: { min: 1, max: 5 } },
   knownBad: ({ parts }) => hasCleanEnds((title) => title, parts),
-  run: ({ file, parts }) =>
-    file === 'slug.mjs' ? hasCleanEnds(slug, parts) : null,
+  run: async ({ file, url, parts }) =>
+    file === 'slug.mjs' ? hasCleanEnds((await import(url)).slug, parts) : null,
 }
 ```
 
 Second Look runs `knownBad` first, with the same arguments. If the check doesn't
 catch it, the claim is `UNCHECKED`, whatever `run` would say.
+
+`url` is the address of the exact file whose SHA-256 was compared with the note.
+Import that one. A check that imports `./slug.mjs` itself tests the copy next to the
+check, and that can be another version. Up to version 2.5 Second Look didn't notice:
+with a good copy next to the check and a broken file from the sender, it said `HELD`.
+Now a check from outside the `--root` project that never uses `url` gives `UNCHECKED`.
 
 If the code you are checking may not crash either, catch that inside your check
 and return `held: false`. Second Look can't tell a crash in the code from a crash
@@ -182,6 +188,8 @@ make up yourself, such as another program's, finds more.
 - **A claim that quietly goes missing.** If any claim block in the image can't be
   read, Second Look refuses the whole image. Otherwise a mistyped claim would
   look the same as no claim. That includes a block inside a list or a quote.
+- **A reservation nobody sees.** A sender could write "only tried on Linux" in a field
+  that isn't shown. Such a claim is refused, so doubts have to go in the sentence.
 - **Faked output.** A claim can't contain line breaks or terminal codes, so it
   can't print a `HELD` line of its own.
 - **Two answers in one claim.** JSON lets a field appear twice and quietly keeps

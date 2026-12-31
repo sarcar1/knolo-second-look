@@ -19,6 +19,7 @@ export const UNPRINTABLE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}]/u;
 const JSON_STRING = /"(?:[^"\\]|\\.)*"(\s*:)?/g;
 const MAX_TEXT = 300;
 const KEYS = new Set(['id', 'says', 'about', 'check', 'with', 'why']);
+const ABOUT_KEYS = new Set(['path', 'sha256']);
 
 async function sha256(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -92,18 +93,28 @@ export function parseClaims(text) {
     if (typeof claim.says !== 'string' || !claim.says.trim()) {
       fail(claim.id, 'needs a "says" sentence');
     }
-    if (claim.check === null) {
-      if (typeof claim.why !== 'string' || !claim.why.trim()) {
-        fail(claim.id, 'has no check, so it must say why');
-      }
-    } else {
-      if (typeof claim.check !== 'string') fail(claim.id, 'needs a check name or null');
+    if (claim.check !== null || claim.about !== undefined) {
       if (
         !isRecord(claim.about) ||
         typeof claim.about.path !== 'string' ||
         !SHA256.test(claim.about.sha256)
       ) {
         fail(claim.id, 'needs about.path and about.sha256 for the file it describes');
+      }
+      for (const key of Object.keys(claim.about)) {
+        if (!ABOUT_KEYS.has(key)) fail(claim.id, `unknown field "about.${key}"`);
+      }
+    }
+    // The sender may write a reservation in a field that nobody would show.
+    if (claim.check === null) {
+      if (typeof claim.why !== 'string' || !claim.why.trim()) {
+        fail(claim.id, 'has no check, so it must say why');
+      }
+      if (claim.with !== undefined) fail(claim.id, 'has no check, so "with" does nothing');
+    } else {
+      if (typeof claim.check !== 'string') fail(claim.id, 'needs a check name or null');
+      if (claim.why !== undefined) {
+        fail(claim.id, 'has a check, so "why" would not be shown; put it in "says"');
       }
       if (claim.with !== undefined && !isRecord(claim.with)) {
         fail(claim.id, '"with" must be an object');
@@ -160,7 +171,9 @@ function readArguments(claim, params) {
 }
 
 // readSubject returns the bytes of a file in the receiver's project, or null.
-export async function recheck(claim, { checks, readSubject }) {
+// subjectUrl returns the address of that same file. With mustUseUrl, a check that
+// never asks for it is not trusted, because it may have tested another copy.
+export async function recheck(claim, { checks, readSubject, subjectUrl, mustUseUrl = false }) {
   const base = { id: claim.id, says: claim.says };
   const unchecked = (detail) => ({ ...base, verdict: UNCHECKED, detail });
   if (claim.check === null) return unchecked(claim.why);
@@ -176,8 +189,23 @@ export async function recheck(claim, { checks, readSubject }) {
   if (typeof check.tests !== 'string' || !check.tests.trim()) {
     return unchecked(`"${claim.check}" does not say what it tests`);
   }
+  for (const key of ['file', 'url']) {
+    if (Object.hasOwn(check.params, key)) {
+      return unchecked(`"${claim.check}" can't have a parameter called "${key}"`);
+    }
+  }
   const { values, problem } = readArguments(claim, check.params);
   if (problem) return unchecked(problem);
+  const url = await subjectUrl?.(claim.about.path);
+  let usedUrl = false;
+  const input = Object.defineProperty({ ...values, file: claim.about.path }, 'url', {
+    // Hidden from "...values", so collecting the arguments doesn't count as use.
+    enumerable: false,
+    get() {
+      usedUrl = true;
+      return url;
+    },
+  });
   // A check that cannot fail looks exactly like a pass, so it first has to catch
   // a version that is known to be wrong, with the same arguments.
   let result;
@@ -186,11 +214,16 @@ export async function recheck(claim, { checks, readSubject }) {
     if (control?.held !== false) {
       return unchecked(`"${claim.check}" did not catch its known bad version`);
     }
-    result = await check.run({ ...values, file: claim.about.path });
+    result = await check.run(input);
   } catch (error) {
     return unchecked(`the check stopped with an error: ${error.message}`);
   }
   if (!result) return unchecked(`"${claim.check}" does not cover ${claim.about.path}`);
+  if (mustUseUrl && !usedUrl) {
+    return unchecked(
+      `"${claim.check}" is outside this project and did not use the "url" of ${claim.about.path}, so it may have tested another copy`
+    );
+  }
   // A forgotten await leaves a promise here, and a promise counts as true.
   if (typeof result.held !== 'boolean') {
     return unchecked(`"${claim.check}" did not answer true or false`);

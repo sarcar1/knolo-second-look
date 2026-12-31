@@ -496,3 +496,23 @@ test('checks that do not load, and a bad time limit, are errors', async (t) => {
   assert.equal(never.code, 3);
   assert.match(never.stderr, /--timeout must be/);
 });
+
+test('the Python example breaks the first scanner and not the fixed one', async (t) => {
+  const { directory } = await project(t);
+  const example = path.join(ROOT, 'examples/python-scan');
+  const image = path.join(directory, 'scan.v5');
+  const packed = await runTool(['pack', path.join(example, 'notes'), image, '--root', example]);
+  assert.equal(packed.code, 0, packed.stderr);
+  const { sha256: pin } = JSON.parse(packed.stdout);
+  assert.ok((await readFile(path.join(ROOT, 'README.md'), 'utf8')).includes(`scan.v5 --sha256 ${pin} `));
+  const checked = await runTool([
+    image, '--sha256', pin, '--checks', path.join(example, 'checks.mjs'), '--root', example, '--json',
+  ]);
+  assert.equal(checked.code, 1);
+  const { results } = JSON.parse(checked.stdout);
+  assert.deepEqual(results.map(({ id, verdict, detail }) => [id, verdict, detail]), [
+    ['first-version', BROKEN, 'functions lost or cut short in 146 of 2000 files'],
+    ['fixed-version', HELD, 'functions lost or cut short in 0 of 2000 files'],
+  ]);
+  assert.deepEqual(results[0].counterexample.lost, ['step_1 10-16']);
+});

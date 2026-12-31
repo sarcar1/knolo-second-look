@@ -60,7 +60,7 @@ Both sides install it in their own project. The example is a small one you can
 copy and run as it is:
 
 ```bash
-npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v2.4.1
+npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v2.5.0
 cp -r node_modules/knolo-second-look/examples/slug slug
 ```
 
@@ -140,6 +140,39 @@ catch it, the claim is `UNCHECKED`, whatever `run` would say.
 If the code you are checking may not crash either, catch that inside your check
 and return `held: false`. Second Look can't tell a crash in the code from a crash
 in the check.
+
+## It happened to us again
+
+On 31 December the same mistake turned up in another of our pull requests,
+[knolo-core#524](https://github.com/HiveForensics-AI/knolo-core/pull/524). It fixes a
+scanner that lost the body of some Python functions. Our first version did that, and
+all its tests passed. It also made other functions disappear.
+
+We found out by comparing it with Python's own parser on 211,685 definitions in real
+code: 513 were gone, all in 24 of 10,725 files.
+[`examples/python-scan/`](examples/python-scan) has both versions of the scanner, and a
+check that writes small Python files itself, so it knows what is in them:
+
+```bash
+node bin/second-look.mjs pack examples/python-scan/notes scan.v5 --root examples/python-scan
+node bin/second-look.mjs scan.v5 --sha256 44d151f1e6a748c56127372c8d3e391b20e15c23cc1414af62f6c2e5e0597c3f --checks examples/python-scan/checks.mjs --root examples/python-scan
+```
+
+```text
+BROKEN    first-version
+          functions lost or cut short in 146 of 2000 files
+          failing input:
+            lost: [ 'step_1 10-16' ]
+HELD      fixed-version
+          functions lost or cut short in 0 of 2000 files
+```
+
+(Shortened. The command also prints the claim, what the check tests, and the file.)
+
+The check was written after we knew about the bug, and our first try at it still said
+`HELD` for the wrong version. The bug needs a colon in a docstring, and none of the files
+it wrote had one. So `HELD` means that this check found nothing. An answer you didn't
+make up yourself, such as another program's, finds more.
 
 ## What a sender can't get past you
 

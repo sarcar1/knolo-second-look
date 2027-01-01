@@ -106,11 +106,18 @@ async function check(args) {
   if (values.json) {
     console.log(JSON.stringify({ verdict, stateRoot: image.stateRoot, results }, asJson, 2));
   } else {
-    for (const { verdict: each, id, says, tests, detail, counterexample } of results) {
+    for (const { verdict: each, id, says, tests, detail, alsoUsed, counterexample } of results) {
       print(`${each.padEnd(10)}${id}`);
       print(`          the note says: ${says}`);
       if (tests) print(`          your check ${tests}`);
       print(`          ${detail}`);
+      if (alsoUsed === null) {
+        print('          files it imports are not listed; that needs Node 22.15 or later');
+      } else if (alsoUsed?.length) {
+        const shown = alsoUsed.slice(0, 10).join(', ');
+        const more = alsoUsed.length > 10 ? ` and ${alsoUsed.length - 10} more (--json shows all)` : '';
+        print(`          also used, but the note has no SHA-256 for: ${shown}${more}`);
+      }
       if (counterexample) {
         console.log('          failing input:');
         for (const [name, value] of Object.entries(counterexample)) {

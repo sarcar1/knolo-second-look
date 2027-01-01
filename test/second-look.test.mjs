@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import * as nodeModule from 'node:module';
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import {
 } from '../src/second-look.mjs';
 import { ROOT, imagePath, readJson, sha256 } from '../scripts/lib.mjs';
 
+const { registerHooks } = nodeModule;
 const exec = promisify(execFile);
 const block = (claim) => `# Note\n\n\`\`\`claim\n${JSON.stringify(claim, null, 2)}\n\`\`\`\n`;
 const claim = (change = {}) => ({
@@ -427,6 +429,57 @@ export default { sum: {
   assert.match(exact.stdout, /^BROKEN {4}adds-up\n/);
   // Checks inside the project may import the file themselves.
   assert.equal((await checkWith(theirs, '() => test(add)')).code, 1);
+});
+
+test('names the other files that the tested file loaded', async (t) => {
+  const { directory, root } = await project(t);
+  const files = {
+    'main.mjs': "import './lib/one.mjs'; import 'some-tool'; import 'node:fs'; export const ok = true;",
+    'lib/one.mjs': "import '../main.mjs'; import { createRequire } from 'node:module'; createRequire(import.meta.url)('./two.cjs'); export const ok = true;",
+    'lib/two.cjs': "require('./three #1.cjs'); require('@scope/tool/inner.js');",
+    'lib/three #1.cjs': '',
+    'alone.mjs': 'export const ok = true;',
+    'node_modules/some-tool/index.js': "require('./more.js');",
+    'node_modules/some-tool/more.js': '',
+    'node_modules/@scope/tool/inner.js': '',
+    'unrelated.mjs': '',
+    'checks.mjs': `import './unrelated.mjs';
+      export default { loads: { tests: 'loads it', params: {}, knownBad: () => ({ held: false }),
+        run: async ({ url }) => ({ held: (await import(url)).ok, detail: 'fine' }) } };`,
+  };
+  for (const [name, text] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(root, name)), { recursive: true });
+    await writeFile(path.join(root, name), text);
+  }
+  const about = (name) => ({ path: name, sha256: sha256(Buffer.from(files[name])) });
+  const look = async (...names) => {
+    const notes = await mkdtemp(path.join(directory, 'notes-'));
+    const text = names.map((name, at) => block(claim({ id: `c-${at}`, about: about(name), check: 'loads', with: undefined })));
+    await writeFile(path.join(notes, 'note.md'), text.join('\n'));
+    const image = path.join(notes, '../note.v5');
+    await rm(image, { force: true });
+    const packed = await runTool(['pack', notes, image, '--root', root]);
+    const pin = JSON.parse(packed.stdout).sha256;
+    const args = [image, '--sha256', pin, '--checks', path.join(root, 'checks.mjs'), '--root', root];
+    const [plain, json] = [await runTool(args), await runTool([...args, '--json'])];
+    assert.equal(plain.code, 0, plain.stdout + plain.stderr);
+    return { text: plain.stdout, used: JSON.parse(json.stdout).results.map(({ alsoUsed }) => alsoUsed) };
+  };
+  const first = await look('main.mjs');
+  if (!registerHooks) {
+    assert.deepEqual(first.used, [null]);
+    assert.match(first.text, /files it imports are not listed; that needs Node 22\.15/);
+    return;
+  }
+  const all = ['lib/one.mjs', 'lib/three #1.cjs', 'lib/two.cjs', 'package @scope/tool', 'package some-tool'];
+  assert.deepEqual(first.used, [all]);
+  assert.ok(first.text.includes(`no SHA-256 for: ${all.join(', ')}\n`));
+  const alone = await look('alone.mjs');
+  assert.deepEqual(alone.used, [[]]);
+  assert.doesNotMatch(alone.text, /also used/);
+  // A file with a claim of its own is compared there.
+  const both = await look('main.mjs', 'lib/one.mjs');
+  assert.deepEqual(both.used[0], all.slice(1));
 });
 
 test('a check cannot name a parameter that Second Look fills in', async (t) => {

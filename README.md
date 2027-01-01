@@ -60,7 +60,7 @@ Both sides install it in their own project. The example is a small one you can
 copy and run as it is:
 
 ```bash
-npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v3.0.0
+npm install --save-dev --ignore-scripts github:sarcar1/knolo-second-look#v3.1.0
 cp -r node_modules/knolo-second-look/examples/slug slug
 ```
 
@@ -142,6 +142,20 @@ Import that one. A check that imports `./slug.mjs` itself tests the copy next to
 check, and that can be another version. Up to version 2.5 Second Look didn't notice:
 with a good copy next to the check and a broken file from the sender, it said `HELD`.
 Now a check from outside the `--root` project that never uses `url` gives `UNCHECKED`.
+
+The note's SHA-256 covers one file. If that file imports others, the result depends on
+them too, and the sender's copies may differ from yours. So the command names every
+other file and package the tested file loaded:
+
+```text
+HELD      clean-slug
+          ...
+          also used, but the note has no SHA-256 for: trim.mjs
+```
+
+Ask the sender for a claim about that file as well, and it is compared like the first
+one. Files that the code only reads are not listed. Neither is anything before Node
+22.15, and the command says so.
 
 If the code you are checking may not crash either, catch that inside your check
 and return `held: false`. Second Look can't tell a crash in the code from a crash

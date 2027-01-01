@@ -30,6 +30,12 @@ export async function readInside(root, relative) {
   return file && readFile(file);
 }
 
+// Other files that the tested file loaded, or null if this Node version can't tell.
+export async function alsoUsed({ about }, { root, importsOf }) {
+  const base = await realpath(root);
+  return importsOf(pathToFileURL(await findInside(root, about.path)).href, base);
+}
+
 // checksUrl is the address of the module with the checks. A check in the project
 // may import the file it tests. One from elsewhere would import another copy.
 async function inProject({ checks, root, checksUrl }) {

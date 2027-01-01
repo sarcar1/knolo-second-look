@@ -1,5 +1,6 @@
 import { inspect } from 'node:util';
-import { recheck } from './second-look.mjs';
+import { UNCHECKED, alsoUsed, recheck } from './second-look.mjs';
+import { watchImports } from './uses.mjs';
 
 // Stay until the parent has read the answer. It ends this process then.
 const answer = (message) => {
@@ -12,10 +13,12 @@ process.on('uncaughtException', (error) =>
 );
 
 const { claim, checks: url, root } = await new Promise((resolve) => process.once('message', resolve));
+const importsOf = watchImports();
 const { default: checks } = await import(url);
 if (!checks) throw new Error('it has no default export');
 process.send({ loaded: true });
 const result = await recheck(claim, { checks, root, checksUrl: url });
+if (result.verdict !== UNCHECKED) result.alsoUsed = await alsoUsed(claim, { root, importsOf });
 try {
   answer({ result });
 } catch {

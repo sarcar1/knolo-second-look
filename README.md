@@ -246,6 +246,16 @@ Six short notes an agent can search for on its own:
 [prove the check can fail](knowledge/shared/06-prove-the-check-can-fail.md).
 Each image adds one version of the handoff note.
 
+An agent can ask in plain words. [`proof/questions.json`](proof/questions.json) has 14
+questions, such as "Does a valid receipt mean the answer is true?". In both images the
+published MCP server gives the right note first for 13 of them and second for the
+other, and `npm run replay` asks them all again. We wrote the notes and the questions
+ourselves, so this is a small test, not a benchmark. A question that the pack doesn't
+cover can still bring back a note, so read it before you use it.
+
+The file uses the format of `knolo eval`, which is in knolo-core's `staging` branch but
+not in a release yet.
+
 | Image | SHA-256 | State root |
 | --- | --- | --- |
 | [`packs/first/handoff.v5`](packs/first/handoff.v5) | `7b60b467bdaf220427302551c56a58016fe3245aa5c4a3ed9c0e196db4f5dd8f` | `sha256-ff81c6cfc1174633adf015a2deb31673fbf14b10cde44fad36e931910b2a2abf` |

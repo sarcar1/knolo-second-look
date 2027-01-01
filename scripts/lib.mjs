@@ -21,9 +21,8 @@ export const buildEdition = (edition, temp) =>
     path.join(temp, edition)
   );
 
-// Asks the published MCP server for the claim, the way a receiving agent would,
-// and exports the receipt of that search as a portable bundle.
-export async function searchWithReceipt(edition, pin, temp, bundle) {
+// Opens an image in the published MCP server, the way a receiving agent would.
+async function withServer(edition, pin, temp, use) {
   const auditDir = path.join(temp, `audit-${edition}`);
   await mkdir(auditDir, { recursive: true });
   const config = path.join(temp, `mcp-${edition}.json`);
@@ -47,13 +46,20 @@ export async function searchWithReceipt(edition, pin, temp, bundle) {
     '--config',
     config,
   ]);
+  const search = (query) =>
+    client.callTool('knolo_search', { imageIds: [edition], query, limit: 3 });
   try {
     await client.initialize();
-    const found = await client.callTool('knolo_search', {
-      imageIds: [edition],
-      query: QUERY,
-      limit: 3,
-    });
+    return await use(search, auditDir);
+  } finally {
+    await client.close();
+  }
+}
+
+// Searches for the claim and exports the receipt of that search as a portable bundle.
+export const searchWithReceipt = (edition, pin, temp, bundle) =>
+  withServer(edition, pin, temp, async (search, auditDir) => {
+    const found = await search(QUERY);
     const receiptId = found.receipts?.[0]?.receiptId ?? found.hits?.[0]?.receiptId;
     if (!receiptId || !found.hits?.length) throw new Error(`${edition}: nothing found`);
     await cli(
@@ -64,7 +70,16 @@ export async function searchWithReceipt(edition, pin, temp, bundle) {
       '--out', bundle
     );
     return { hits: found.hits.map((hit) => hit.objectId) };
-  } finally {
-    await client.close();
-  }
-}
+  });
+
+// Asks every question and gives the place of its note in the first three results, or 0.
+export const askQuestions = (edition, pin, temp, image, questions) =>
+  withServer(edition, pin, temp, async (search) => {
+    const paths = new Map(image.objects.map(({ id, meta }) => [id, meta?.path]));
+    const places = [];
+    for (const { question, expectedSources: [source] } of questions) {
+      const { hits } = await search(question);
+      places.push(hits.findIndex((hit) => paths.get(hit.objectId) === source) + 1);
+    }
+    return places;
+  });

@@ -5,12 +5,13 @@ import path from 'node:path';
 import checks from '../checks/index.mjs';
 import { mountPinned, overall, readClaims, recheckAll } from '../src/second-look.mjs';
 import {
-  EDITIONS, ROOT, buildEdition, cli, imagePath, readJson, searchWithReceipt,
+  EDITIONS, ROOT, askQuestions, buildEdition, cli, imagePath, readJson, searchWithReceipt,
   sha256, withTemp,
 } from './lib.mjs';
 
 const proof = (name) => path.join(ROOT, 'proof', name);
 const pins = await readJson(proof('pins.json'));
+const { questions } = await readJson(proof('questions.json'));
 const done = (text) => console.log(`ok  ${text}`);
 
 await withTemp(async (temp) => {
@@ -36,6 +37,12 @@ await withTemp(async (temp) => {
     assert.equal(JSON.parse(await cli('receipt', 'verify', bundle, '--pack', imagePath(edition))).ok, true);
     assert.ok(hits.includes(claims.find((claim) => claim.id === 'same-output').objectId));
     done(`${edition}: a new MCP search finds the claim, and its receipt verifies`);
+
+    const places = await askQuestions(edition, pin, temp, image, questions);
+    const missed = questions.filter((_, i) => !places[i]).map(({ id }) => id);
+    assert.deepEqual(missed, [], `${edition}: questions that don't find their note`);
+    const first = places.filter((place) => place === 1).length;
+    done(`${edition}: ${questions.length} plain questions find the right note in the first three results, ${first} as the first`);
 
     const results = await recheckAll(claims, { checks, root: ROOT });
     assert.deepEqual({ verdict: overall(results), results }, await readJson(proof(`${edition}.recheck.json`)));

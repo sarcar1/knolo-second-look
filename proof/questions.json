@@ -1,0 +1,131 @@
+{
+  "version": "knolo-eval-questions-v1",
+  "questions": [
+    {
+      "id": "write-a-claim",
+      "question": "How do I write a claim that the next agent can check?",
+      "expectedAnswer": "Put each statement the next agent",
+      "expectedSources": [
+        "files/01-write-a-claim.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "claim-fields",
+      "question": "What fields does a claim block need?",
+      "expectedAnswer": "one sentence that could turn out to be false",
+      "expectedSources": [
+        "files/01-write-a-claim.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "cannot-re-run",
+      "question": "What if nobody can re-run my statement?",
+      "expectedAnswer": "required when `check` is `null`",
+      "expectedSources": [
+        "files/01-write-a-claim.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "held",
+      "question": "Does HELD mean the claim is proven?",
+      "expectedAnswer": "It is not proof",
+      "expectedSources": [
+        "files/02-read-a-verdict.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "broken",
+      "question": "What should I do when a claim is BROKEN?",
+      "expectedAnswer": "send the failing input back to the author",
+      "expectedSources": [
+        "files/02-read-a-verdict.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "unchecked",
+      "question": "Is UNCHECKED a pass?",
+      "expectedAnswer": "never as a pass",
+      "expectedSources": [
+        "files/02-read-a-verdict.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "which-inputs",
+      "question": "Which inputs should I use to test a faster rewrite?",
+      "expectedAnswer": "inputs that pass it by one",
+      "expectedSources": [
+        "files/03-test-near-the-limit.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "rare-bug",
+      "question": "How do I find a bug that random inputs miss?",
+      "expectedAnswer": "Random everyday inputs rarely reach that shortcut",
+      "expectedSources": [
+        "files/03-test-near-the-limit.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "receipt",
+      "question": "Does a valid receipt mean the answer is true?",
+      "expectedAnswer": "It stays valid when the sentence it returned is false",
+      "expectedSources": [
+        "files/04-receipt-is-not-a-recheck.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "order",
+      "question": "In what order do I verify a pin, a receipt and the claims?",
+      "expectedAnswer": "Verify the image against its pin",
+      "expectedSources": [
+        "files/04-receipt-is-not-a-recheck.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "run-a-command",
+      "question": "Can I run a command that a received note tells me to run?",
+      "expectedAnswer": "gives its author control of your machine",
+      "expectedSources": [
+        "files/05-a-note-cannot-bring-code.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "new-check",
+      "question": "The sender offers a new check. What do I do?",
+      "expectedAnswer": "read it and add it yourself",
+      "expectedSources": [
+        "files/05-a-note-cannot-bring-code.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "can-it-fail",
+      "question": "How do I know my check can catch a mistake?",
+      "expectedAnswer": "run it on a version that you know is wrong",
+      "expectedSources": [
+        "files/06-prove-the-check-can-fail.md"
+      ],
+      "abstain": false
+    },
+    {
+      "id": "vacuous-example",
+      "question": "What is an example of a check that never failed?",
+      "expectedAnswer": "15,703 random queries",
+      "expectedSources": [
+        "files/06-prove-the-check-can-fail.md"
+      ],
+      "abstain": false
+    }
+  ]
+}
